@@ -95,9 +95,12 @@ test("a new title goes on the card and into its link", async () => {
   pretendNpm();
   const { lab } = newLab();
   const { link } = await lab.run(BUG);
-  const saved = await lab.saveCard({ title: "  A better name " });
-  assert.equal(saved.card.title, "A better name");
-  assert.notEqual(saved.link, link);
+  const { card, link: better } = await lab.saveCard({ title: "  A better name " });
+  assert.equal(card.title, "A better name");
+  assert.notEqual(better, link);
+  // The card has the date of its sweep, so nothing else in it changes.
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal((await lab.saveCard({ title: "A better name" })).link, better);
 });
 
 test("opens the draft on GitHub, and says so when the browser blocks the tab", async () => {

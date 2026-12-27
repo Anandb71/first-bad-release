@@ -55,7 +55,7 @@ export class Bench {
    * Run a test on every release and judge the answers.
    *
    * onStart(sweep) is called once the releases are known, onResult(result) after each one.
-   * Gives {bug, versions, prereleases, results, verdict, limitMs}.
+   * Gives {bug, expected, versions, prereleases, results, verdict, limitMs, made}.
    */
   async sweep(bug, { signal, onStart, onResult } = {}) {
     const { package: packageName, test, expect, from = "", to = "" } = bug;
@@ -67,7 +67,7 @@ export class Bench {
     if (versions.length < 2) throw new Error(versions.length ? `Only ${versions[0]} is left to run. It takes at least two releases to find a change.` : "No release falls between those two versions.");
     onStart?.({ package: name, versions, prereleases });
     const { results, verdict } = await this.#runner.sweep({ package: name, versions, test, expect: expected }, { signal, onResult });
-    return { bug: { ...bug, package: name }, expected, versions, prereleases, results, verdict, limitMs: this.#runner.runLimit };
+    return { bug: { ...bug, package: name }, expected, versions, prereleases, results, verdict, limitMs: this.#runner.runLimit, made: new Date() };
   }
 
   /** The maintainers' notes for one release. */
@@ -127,9 +127,9 @@ export async function openCard(input) {
 }
 
 /** Turn a finished sweep into a card and its link. Null when no release shows the bug. */
-export async function cardFrom({ bug, expected, results, verdict, limitMs }) {
+export async function cardFrom({ bug, expected, results, verdict, limitMs, made }) {
   if (!canMakeCard(verdict)) return null;
-  const card = makeCard({ title: bug.title, package: bug.package, test: bug.test, expect: expected, results, verdict, limitMs });
+  const card = makeCard({ title: bug.title, package: bug.package, test: bug.test, expect: expected, results, verdict, limitMs, made });
   return { card, link: await cardLink(card, CARD_PAGE) };
 }
 
