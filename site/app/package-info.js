@@ -17,17 +17,22 @@ export async function listFiles(name, version, options = {}) {
   return text ? (JSON.parse(text).files ?? []).map((file) => file.name.slice(1)) : [];
 }
 
-/** The GitHub repository a package.json names, as {owner, repo}, or null. */
+/**
+ * The GitHub repository a package.json names, as {owner, repo, shared}, or null. shared is
+ * true when the package is one of several in there.
+ */
 export function repositoryOf(manifest) {
   const { repository } = manifest ?? {};
   const address = String(typeof repository === "string" ? repository : repository?.url ?? "");
   const match = /^(?:github:)?([\w.-]+)\/([\w.-]+)$/.exec(address) ?? /github\.com[/:]([\w.-]+)\/([\w.-]+)/.exec(address);
-  return match ? { owner: match[1], repo: match[2].replace(/\.git$/, "") } : null;
+  return match ? { owner: match[1], repo: match[2].replace(/\.git$/, ""), shared: Boolean(repository.directory) || address.includes("/tree/") } : null;
 }
 
+/** The repository one release names, or null when it names none. It fails when nobody can tell. */
 export async function readRepository(name, version, options) {
   const text = await readText(fileUrl(name, version, "package.json"), options);
-  return text ? repositoryOf(JSON.parse(text)) : null;
+  if (!text) throw new Error(`The package.json of ${name} ${version} could not be read.`);
+  return repositoryOf(JSON.parse(text));
 }
 
 /** The first code samples in a README, so a test can be written the way the package is used. */
