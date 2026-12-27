@@ -183,6 +183,16 @@ test("opens the draft that was read, whatever was swept since, and says so when 
   assert.throws(() => blocked.openIssue(draft), /blocked the new tab/);
 });
 
+test("still gives a verdict when the repository cannot be looked up", async () => {
+  pretendNpm(undefined, { "https://cdn.jsdelivr.net/npm/thing@1.0.9/package.json": 500 });
+  const { lab } = newLab();
+  const sweep = await lab.run(BUG);
+  assert.equal(sweep.verdict.firstBad, "1.0.4");
+  assert.throws(() => lab.draftIssue(), /could not look up the GitHub repository of thing/);
+  await until(() => !sweep.notes[0].loading);
+  assert.equal(sweep.notes[0].found, false);
+});
+
 test("tells an agent where the card is, and not its link", async () => {
   pretendNpm();
   const { lab } = newLab();
