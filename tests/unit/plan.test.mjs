@@ -39,11 +39,30 @@ test("pins down a break and its fix", () => {
   for (const index of [199, 200, 339, 340]) assert.ok(results.has(versions[index]), `release ${index}`);
 });
 
-test("goes on past releases that cannot run, and stops", () => {
+test("finds a short good or bad stretch next to releases that cannot run", () => {
+  const versions = releases(300);
+  const edges = (stateOf) => {
+    const results = follow(versions, stateOf);
+    assert.ok(results.size < 110, `${results.size} runs`);
+    return versions.flatMap((version, index) => (results.has(version) && index && stateOf(index) !== stateOf(index - 1) ? [index] : []));
+  };
+  for (let start = 1; start < 297; start += 7) {
+    assert.deepEqual(edges((index) => (index < start ? "skip" : index < start + 2 ? "pass" : "fail")), [start, start + 2], "good for two releases, then broken");
+    assert.deepEqual(edges((index) => (index < start ? "pass" : index < start + 2 ? "fail" : "skip")), [start, start + 2], "broken for two releases, then it needs Node");
+  }
+});
+
+test("leaves out a release only when its tested neighbours came out the same", () => {
   const versions = releases(400);
-  const results = follow(versions, (index) => (index % 3 === 0 ? "skip" : index < 211 ? "pass" : "fail"));
-  // 210 cannot run, so the closest pair that ran is 209 and 211.
-  assert.equal(results.get(versions[209])?.state, "pass");
-  assert.equal(results.get(versions[210])?.state, "skip");
-  assert.equal(results.get(versions[211])?.state, "fail");
+  // A repeatable jumble: long stretches, short ones and releases that cannot run.
+  const stateOf = (index) => ["pass", "pass", "fail", "skip", "pass"][Math.floor(Math.abs(Math.sin(Math.floor(index / 9))) * 5)];
+  const results = follow(versions, stateOf);
+  assert.ok(results.size < versions.length);
+  let last = null;
+  for (const [index, version] of versions.entries()) {
+    if (!results.has(version)) continue;
+    if (last !== null && index - last > 1) assert.equal(stateOf(last), stateOf(index), `${versions[last]} and ${version}`);
+    last = index;
+  }
+  assert.ok(results.has(versions[0]) && results.has(versions.at(-1)));
 });
