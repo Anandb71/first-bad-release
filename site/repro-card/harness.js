@@ -15,9 +15,9 @@ export function harness() {
   const later = setTimeout;
   const AsyncFunction = (async () => {}).constructor;
   const LONGEST_ANSWER = 4000;
-  // What a page or Node has and a worker does not. A package that asks for one of these
+  // What a page or Node has and this worker does not. A package that asks for one of these
   // cannot run here, which says nothing about the bug.
-  const ELSEWHERE = /^(?:window|document|localStorage|sessionStorage|Element|HTML\w*Element|Node|DOMParser|XMLSerializer|MutationObserver|Image|process|global|Buffer|require|module|exports|__dirname|__filename|setImmediate)$/;
+  const ELSEWHERE = /^(?:window|document|localStorage|sessionStorage|Element|HTML\w*Element|Node|DOMParser|XMLSerializer|MutationObserver|Image|process|global|Buffer|require|module|exports|__dirname|__filename|setImmediate|SharedArrayBuffer)$/;
 
   /** Turn any value into plain data. What JSON cannot hold becomes {"$kind": text}. */
   const toData = (value, parents = []) => {

@@ -258,6 +258,20 @@ describe("First Bad Release in a real browser", { concurrency: 3 }, () => {
     assert.equal(await tried({ ...good, test: "pkg.default('a');" }, "#verdict"), "The test gives nothing back.");
   });
 
+  check("a package that cannot run here gets a reason and no blame", async (visit) => {
+    const page = await visit("", { expect: [/status of 404.*type-fest/] });
+    const said = async (name, from, to) => {
+      await fillIn(page, { package: name, from, to, test: "return 1;", expect: "1" });
+      await page.click("#run");
+      assert.equal(await settled(page), "nothing-ran");
+      assert.deepEqual([...new Set(Object.values(await strip(page)).map((cell) => cell.state))], ["skip"]);
+      return text(page, "#strip-line");
+    };
+    assert.equal(await said("commander", "14.0.0", "14.0.1"), "14.0.0 could not run. It needs Node's child_process module, which a browser worker does not have.");
+    assert.equal(await said("type-fest", "4.40.0", "4.40.1"), "4.40.0 could not run. It could not be loaded. It names no file that a browser could load. Packages with only types or data are like that.");
+    assert.equal(await text(page, "#verdict"), "No release could run here.");
+  });
+
   check("an answer that changes names no release, and a wrong type gets a hint", async (visit) => {
     const page = await visit();
     const some = { package: HYPHEN, from: "1.0.4", to: "3.0.0" };

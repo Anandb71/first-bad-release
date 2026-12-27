@@ -13,6 +13,8 @@ export const LONGEST_TEST = 8000;
 
 /** Messages that mean the browser never got the file, as opposed to a package that failed while loading. */
 const NOT_FETCHED = /dynamically imported module|importing a module script failed/i;
+/** What jsDelivr's build of a package throws when the package uses a part of Node that no browser has. */
+const NODE_PART = /unsupported Node\.js built-in module "(?:node:)?([^"]+)"/;
 
 export class ReproRunner {
   #sandbox;
@@ -122,6 +124,8 @@ export class ReproRunner {
       outcome = await this.#job(job, signal, limitMs);
       if (outcome.kind === "not-loaded" && NOT_FETCHED.test(outcome.message)) return { kind: "not-loaded", message: await whyNotLoaded(job.url, signal) };
     }
+    const nodePart = outcome.kind === "not-loaded" && NODE_PART.exec(outcome.message)?.[1];
+    if (nodePart) return { kind: "needs", name: `Node's ${nodePart} module` };
     if (outcome.kind === "needs" && ["window", "global"].includes(outcome.name)) {
       const again = await this.#job({ ...job, asPage: true }, signal, limitMs);
       // An error may only mean that more of a page is missing, so only an answer counts.
@@ -210,7 +214,9 @@ async function whyNotLoaded(url, signal) {
   try {
     const response = await fetch(url, { signal, credentials: "omit" });
     if (response.ok) return "Part of this release could not be downloaded, often because it needs another package that has no browser build.";
-    if (response.status === 404) return "jsDelivr has no such release.";
+    if (response.status === 404) {
+      return /version/.test(await response.text()) ? "jsDelivr has no such release." : "It names no file that a browser could load. Packages with only types or data are like that.";
+    }
     return `jsDelivr could not make a browser build of this release (${response.status}).`;
   } catch (error) {
     if (signal?.aborted) throw error;
