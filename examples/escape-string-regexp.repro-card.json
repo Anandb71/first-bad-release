@@ -1,0 +1,43 @@
+{
+  "format": "repro-card/1",
+  "title": "An escaped hyphen breaks unicode patterns",
+  "package": "escape-string-regexp",
+  "test": "const escape = pkg.default;\nreturn new RegExp(escape('a-b'), 'u').test('a-b');",
+  "expect": true,
+  "made": "2026-12-27T11:45:49.991Z",
+  "runs": 2,
+  "limitMs": 2000,
+  "answers": {
+    "1.0.0": {
+      "value": true
+    },
+    "1.0.1": {
+      "value": true
+    },
+    "1.0.2": {
+      "value": true
+    },
+    "1.0.3": {
+      "value": true
+    },
+    "1.0.4": {
+      "value": true
+    },
+    "1.0.5": {
+      "value": true
+    },
+    "2.0.0": {
+      "threw": "SyntaxError",
+      "message": "SyntaxError: Invalid regular expression: /a\\-b/u: Invalid escape"
+    },
+    "3.0.0": {
+      "value": true
+    },
+    "4.0.0": {
+      "value": true
+    },
+    "5.0.0": {
+      "value": true
+    }
+  }
+}

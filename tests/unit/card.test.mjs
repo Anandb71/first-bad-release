@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { canMakeCard, cardFileName, cardLink, compareWithCard, LONGEST_LINK, makeCard, packCard, readCard, unpackCard, writeCard } from "../../site/repro-card/card.js";
-import { judge, notRun, settle } from "../../site/repro-card/verdict.js";
+import { judge, notRun, settle, tell } from "../../site/repro-card/verdict.js";
 
 const PAGE = "http://127.0.0.1:8080/card.html";
 const TEST = "return pkg.default('a-b');";
@@ -38,6 +39,20 @@ test("a card travels as a file and comes back whole", () => {
   assert.deepEqual(readCard(writeCard(made)).card, made);
   assert.equal(cardFileName(made), "escape-string-regexp.repro-card.json");
   assert.equal(cardFileName({ package: "@scope/name" }), "scope-name.repro-card.json");
+});
+
+test("the example cards in this repository open and say what the README says", async () => {
+  const folder = new URL("../../examples/", import.meta.url);
+  const said = {};
+  for (const file of await readdir(folder)) {
+    const { card: example, verdict } = readCard(await readFile(new URL(file, folder), "utf8"));
+    assert.equal(cardFileName(example), file);
+    said[example.package] = tell(verdict).headline;
+  }
+  assert.deepEqual(said, {
+    "escape-string-regexp": "2.0.0 broke it. 3.0.0 fixed it.",
+    "pretty-bytes": "7.1.2 broke it. It is still broken in 7.2.0.",
+  });
 });
 
 test("the verdict comes from the answers, whatever else a card claims", () => {
