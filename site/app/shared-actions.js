@@ -11,7 +11,8 @@ const TEST = {
   type: "string", minLength: 1, maxLength: 8000,
   description: "The body of an async JavaScript function. pkg is the package: pkg.default is its default export, or all of module.exports, and pkg.name is a named export. Return the value to compare. No import, require, console or assert. Nothing that depends on the date, on chance or on the network. For a bug about an error, catch it and return its name.",
 };
-const EXPECT = { type: "string", minLength: 1, maxLength: 4000, description: "The right answer as JSON, such as true, 42, \"1 MB\" with its quotes, or [1,2]. Write undefined for undefined." };
+// The runtime's schemas know one type for each field, so this one is text whatever it holds.
+const EXPECT = { type: "string", minLength: 1, maxLength: 4000, description: "The right answer, always sent as a string that holds JSON: \"true\", \"42\", \"[1,2]\" or \"\\\"1 MB\\\"\". A bare true or 42 is refused. Write \"undefined\" for undefined." };
 
 export const BUG = {
   package: PACKAGE,
