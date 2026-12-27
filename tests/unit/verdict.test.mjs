@@ -105,7 +105,7 @@ test("an export that some releases lack is a skip, and one that all lack is a mi
   assert.equal(sweep({ "1.0.0": missing("parse"), "2.0.0": value(true), "3.0.0": value(false) }).firstBad, "3.0.0");
   const verdict = sweep({ "1.0.0": missing("prase"), "2.0.0": missing("prase") });
   assert.equal(verdict.status, "broken-test");
-  assert.match(tell(verdict).detail, /has no export called prase\./);
+  assert.equal(tell(verdict).detail, "None of these releases has an export called prase.");
 });
 
 test("a test that never finishes counts as a failure", () => {
@@ -153,6 +153,19 @@ test("a release that did not run is named wherever the bug could hide in it", ()
     assert.equal(told.headline, headline);
     assert.match(told.detail, detail);
   }
+});
+
+test("says what every release came to, and names one when they differ", () => {
+  const detail = (releases, expect) => tell(sweep(releases, expect)).detail.split(". ")[0];
+  assert.equal(detail({ "1.0.0": value(1), "2.0.0": value(1) }, 2), "Each of them gave 1");
+  assert.equal(detail({ "1.0.0": value(1), "2.0.0": value(3), "3.0.0": value(3) }, 2), "2.0.0, for one, gave 3");
+  assert.equal(detail({ "1.0.0": threw("TypeError"), "2.0.0": threw("TypeError") }), "Each release that ran threw TypeError: it broke");
+  assert.equal(detail({ "1.0.0": threw("TypeError"), "2.0.0": threw("RangeError") }), "1.0.0, for one, threw TypeError: it broke");
+  assert.equal(detail({ "1.0.0": missing("nope"), "2.0.0": missing("nope") }), "None of these releases has an export called nope.");
+  assert.equal(detail({ "1.0.0": missing("one"), "2.0.0": missing("other"), "3.0.0": missing("other") }), "2.0.0, for one, has no export called other.");
+  const needs = (name) => ({ kind: "needs", name });
+  assert.equal(detail({ "1.0.0": needs("document"), "2.0.0": needs("document") }), "Each of them needs document, which a browser worker does not have");
+  assert.equal(detail({ "1.0.0": needs("window"), "2.0.0": needs("document"), "3.0.0": needs("document") }), "2.0.0, for one, needs document, which a browser worker does not have");
 });
 
 test("a very long answer is said in short, and kept in full", () => {

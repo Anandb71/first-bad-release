@@ -102,7 +102,9 @@ export function judge(results, { testError = "" } = {}) {
     firstFix: null,
     stillBad: false,
     newestRun: null,
+    // What most releases came to, and one that did when others came to something else.
     why: "",
+    example: "",
     // Left out, and nobody needs them: the releases that ran on both sides came out the same.
     leftOut: leftOut.length,
     // Everything else that did not run. The answer may be in there.
@@ -122,7 +124,7 @@ export function judge(results, { testError = "" } = {}) {
   if (!ran.length) {
     // An export that no release has is a mistake in the test, not a package that cannot run.
     const status = skipped.length && skipped.every((result) => result.outcome.kind === "missing") ? "broken-test" : "nothing-ran";
-    return { ...verdict, status, why: mostCommon(skipped.map((result) => result.says)) };
+    return { ...verdict, status, ...mostCommon(skipped) };
   }
   verdict.newestRun = ran.at(-1).version;
   verdict.stillBad = ran.at(-1).state === "fail";
@@ -130,7 +132,7 @@ export function judge(results, { testError = "" } = {}) {
     return { ...verdict, status: "flaky", why: `${flaky[0].version} ${flaky[0].says}` };
   }
   if (!failed.length) return { ...verdict, status: "no-release" };
-  if (!passed.length) return { ...verdict, status: failed.some(answered) ? "every-release" : "broken-test", why: mostCommon(failed.map((result) => result.says)) };
+  if (!passed.length) return { ...verdict, status: failed.some(answered) ? "every-release" : "broken-test", ...mostCommon(failed) };
 
   const { breaks, oldestBad, firstFix, newer } = walk(results);
   if (!breaks.length) return { ...verdict, status: "only-fixed", oldestBad, firstFix, fixedIn: firstFix.fixedIn, newer };
@@ -202,10 +204,12 @@ function walk(results) {
   return { breaks, oldestBad, firstFix, newer: unsure };
 }
 
-function mostCommon(texts) {
-  const counts = new Map();
-  for (const text of texts) counts.set(text, (counts.get(text) ?? 0) + 1);
-  return [...counts].sort((left, right) => right[1] - left[1])[0]?.[0] ?? "";
+/** What most of these results say, as {why, example}. */
+function mostCommon(results) {
+  const saying = new Map();
+  for (const { version, says } of results) saying.set(says, [...(saying.get(says) ?? []), version]);
+  const [why = "", versions = []] = [...saying].sort((left, right) => right[1].length - left[1].length)[0] ?? [];
+  return { why, example: saying.size > 1 ? versions[0] : "" };
 }
 
 const list = (items) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
@@ -223,7 +227,7 @@ export function tell(verdict) {
 }
 
 function tellStatus(verdict) {
-  const { status, why, untested } = verdict;
+  const { status, why, example, untested } = verdict;
   switch (status) {
     case "first-bad": return tellBreaks(verdict);
     case "only-fixed":
@@ -234,7 +238,7 @@ function tellStatus(verdict) {
     case "every-release":
       return {
         headline: "Every release that ran fails this test.",
-        detail: `The usual run ${ended(why)} Either it never worked this way in these releases, or the expected value is wrong.${untested.length ? ` ${named(untested)} did not run, so it may have worked there.` : ""}`,
+        detail: `${example ? `${example}, for one,` : "Each of them"} ${ended(why)} Either it never worked this way in these releases, or the expected value is wrong.${untested.length ? ` ${named(untested)} did not run, so it may have worked there.` : ""}`,
       };
     case "no-release":
       return {
@@ -248,7 +252,7 @@ function tellStatus(verdict) {
       };
     case "broken-test": return tellBroken(verdict);
     default:
-      return { headline: "No release could run here.", detail: `${why ? `The usual release ${ended(why)} ` : ""}I can only run packages that work in a browser worker, without a page and without Node.` };
+      return { headline: "No release could run here.", detail: `${why ? `${example ? `${example}, for one,` : "Each of them"} ${ended(why)} ` : ""}I can only run packages that work in a browser worker, without a page and without Node.` };
   }
 }
 
@@ -275,9 +279,9 @@ const doubtFix = ({ fixedIn, unsureFix }) => doubt(unsureFix, `the fix seen in $
 
 const sayNewer = ({ newer }) => (newer.length ? ` ${named(newer)} came later and did not run.` : "");
 
-function tellBroken({ why, counts }) {
-  if (why === "gave undefined") return { headline: "The test gives nothing back.", detail: "The usual run gave undefined. A test has to return the value to compare." };
-  if (counts.fail) return { headline: "The test never gives an answer.", detail: `The usual run ${ended(why)} If that is the bug, every release that ran has it. If not, the test needs fixing.` };
-  if (counts.skip) return { headline: "The test asks for an export that is not there.", detail: `The usual release ${ended(why)}` };
+function tellBroken({ why, example, counts }) {
+  if (why === "gave undefined") return { headline: "The test gives nothing back.", detail: `${example || "Each release that ran"} gave undefined. A test has to return the value to compare.` };
+  if (counts.fail) return { headline: "The test never gives an answer.", detail: `${example ? `${example}, for one,` : "Each release that ran"} ${ended(why)} If that is the bug, every release that ran has it. If not, the test needs fixing.` };
+  if (counts.skip) return { headline: "The test asks for an export that is not there.", detail: example ? `${example}, for one, ${ended(why)}` : `None of these releases ${ended(why.replace("has no", "has an"))}` };
   return { headline: "The test cannot be read as JavaScript.", detail: ended(why) };
 }
