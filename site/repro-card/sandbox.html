@@ -1,0 +1,79 @@
+<!doctype html>
+<!--
+  The room package code runs in. runner.js loads this page in a hidden frame with
+  sandbox="allow-scripts" and nothing else, so it has an origin of its own and cannot read
+  the site's storage, cookies or page.
+
+  The policy below holds for this page and for every worker it starts. Scripts come only
+  from npm packages on jsDelivr, and there is no fetch, no XMLHttpRequest and no WebSocket.
+  Eval is allowed on purpose: everything in here is untrusted already, the test itself is
+  compiled from text, and some packages build functions the same way.
+
+  Keep this page a file of its own. As a srcdoc frame it would inherit the policy of the
+  page around it, and a strict page would stop it from running anything.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: https://cdn.jsdelivr.net/npm/; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+    <meta name="referrer" content="no-referrer">
+    <meta name="robots" content="noindex">
+    <title>Repro card sandbox</title>
+  </head>
+  <body>
+    <script>
+      (() => {
+        "use strict";
+
+        /**
+         * Run one job in a new worker, then throw the worker away. runner.js keeps the time
+         * limits, because browsers slow down the timers of a hidden frame.
+         */
+        const start = (source, port, running, id, job) => {
+          let worker = null;
+          let loaded = false;
+          const finish = (result) => {
+            if (!running.delete(id)) return;
+            // terminate() also stops a loop that never ends.
+            if (worker) worker.terminate();
+            if (result) port.postMessage({ id, result });
+          };
+          running.set(id, finish);
+          try {
+            worker = new Worker(source);
+          } catch (error) {
+            finish({ kind: "no-worker", message: String(error && error.message || error) });
+            return;
+          }
+          // An error a package throws later, in a timer for example, is its own business. Only
+          // a worker that cannot start, or a harness it cannot read, ends the run here.
+          worker.addEventListener("error", (event) => {
+            event.preventDefault();
+            if (!loaded && (!event.filename || event.filename === source)) finish({ kind: "no-worker", message: event.message || "The worker did not start." });
+          });
+          const channel = new MessageChannel();
+          channel.port1.onmessage = ({ data }) => {
+            if (data.kind !== "loaded") { finish(data); return; }
+            loaded = true;
+            if (running.has(id)) port.postMessage({ id, loaded });
+          };
+          worker.postMessage(job, [channel.port2]);
+        };
+
+        // Only the page that made this frame may connect, once, with a port of its own.
+        addEventListener("message", function connect(event) {
+          if (event.source !== parent || !event.data || event.data.type !== "repro-card" || event.ports.length !== 1) return;
+          removeEventListener("message", connect);
+          const port = event.ports[0];
+          const source = URL.createObjectURL(new Blob([event.data.harness], { type: "text/javascript" }));
+          const running = new Map();
+          port.onmessage = ({ data }) => {
+            if (data.stop) running.get(data.stop)?.();
+            else start(source, port, running, data.id, data.job);
+          };
+          port.postMessage({ ready: true });
+        });
+      })();
+    </script>
+  </body>
+</html>
