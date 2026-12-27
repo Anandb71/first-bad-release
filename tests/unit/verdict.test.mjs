@@ -26,7 +26,7 @@ test("says when the newest release is still broken", () => {
   const verdict = sweep({ "7.1.1": value("1000 kB"), "7.1.2": value("1 MB"), "7.2.0": value("1 MB") }, "1000 kB");
   assert.deepEqual([verdict.firstBad, verdict.fixedIn, verdict.stillBad], ["7.1.2", null, true]);
   assert.equal(tell(verdict).headline, "7.1.2 broke it. It is still broken in 7.2.0.");
-  assert.equal(tell(sweep({ "1.0.0": value(true), "1.0.1": value(false) })).headline, "1.0.1 broke it. That is the newest release.");
+  assert.equal(tell(sweep({ "1.0.0": value(true), "1.0.1": value(false) })).headline, "1.0.1 broke it. That is the newest release that ran.");
 });
 
 test("a test that cannot be read as code gets no release named", () => {
@@ -58,14 +58,14 @@ test("a bug in every release names none of them", () => {
   const verdict = sweep({ "1.0.0": value(false), "2.0.0": value(false), "3.0.0": threw("TypeError") });
   assert.equal(verdict.status, "every-release");
   assert.equal(verdict.firstBad, null);
-  assert.match(tell(verdict).headline, /Every release fails/);
+  assert.equal(tell(verdict).headline, "Every release that ran fails this test.");
 });
 
 test("a bug in no release names none of them", () => {
   const verdict = sweep({ "1.0.0": value(true), "2.0.0": value(true) });
   assert.equal(verdict.status, "no-release");
   assert.equal(verdict.firstBad, null);
-  assert.match(tell(verdict).headline, /No release fails/);
+  assert.equal(tell(verdict).headline, "No release that ran fails this test.");
 });
 
 test("one release that changes its answer spoils the whole verdict", () => {
@@ -86,12 +86,12 @@ test("a release that does not load is skipped, not blamed", () => {
   assert.equal(verdict.firstBad, "3.0.0");
   assert.equal(verdict.counts.skip, 1);
   assert.deepEqual(verdict.breaks[0].unsure, ["2.1.0"]);
-  assert.match(tell(verdict).detail, /2\.1\.0 could not run, so the break may have come there\./);
+  assert.match(tell(verdict).detail, /2\.1\.0 did not run, so the break seen in 3\.0\.0 may have come there\./);
 });
 
 test("a skipped release away from the change raises no doubt", () => {
   const verdict = sweep({ "0.9.0": notLoaded(), "1.0.0": value(true), "2.0.0": value(false), "2.1.0": notLoaded(), "2.2.0": value(false) });
-  assert.deepEqual([verdict.breaks[0].unsure, verdict.breaks[0].unsureFix], [[], []]);
+  assert.deepEqual([verdict.breaks[0].unsure, verdict.breaks[0].unsureFix, verdict.newer], [[], [], []]);
   assert.equal(tell(verdict).detail, "1.0.0 is the last good release before it.");
 });
 
@@ -130,10 +130,62 @@ test("a bug that was there from the start is a fix, not a break", () => {
 test("an early bug does not hide a later break", () => {
   const verdict = sweep({ "0.1.0": value(false), "1.0.0": value(true), "2.0.0": value(false) });
   assert.deepEqual([verdict.status, verdict.firstBad, verdict.oldestBad], ["first-bad", "2.0.0", "0.1.0"]);
-  assert.match(tell(verdict).detail, /also bad early on, starting with 0\.1\.0/);
+  assert.match(tell(verdict).detail, / It was also bad early on, from 0\.1\.0 until 1\.0\.0 fixed it\.$/);
 });
 
 test("says how many releases were left out", () => {
   const verdict = sweep({ "1.0.0": value(true), "1.0.1": null, "1.0.2": value(true), "2.0.0": value(false) });
-  assert.match(tell(verdict).detail, / I left out 1 release whose tested neighbours gave the same result\.$/);
+  assert.match(tell(verdict).detail, / I left out 1 release whose tested neighbours gave the same result\. A range of at most 150 releases is run in full\.$/);
+});
+
+test("a release that did not run is named wherever the bug could hide in it", () => {
+  const cases = [
+    [{ "1.0.0": value(true), "2.0.0": value(false), "3.0.0": notLoaded() }, "2.0.0 broke it. That is the newest release that ran.", /3\.0\.0 came later and did not run\./],
+    [{ "1.0.0": value(true), "2.0.0": notLoaded(), "3.0.0": missing("parse") }, "No release that ran fails this test.", /2\.0\.0 and 3\.0\.0 did not run, so it may also be there\./],
+    [{ "1.0.0": missing("parse"), "2.0.0": value(false) }, "Every release that ran fails this test.", /1\.0\.0 did not run, so it may have worked there\./],
+    [{ "1.0.0": value(false), "1.1.0": notLoaded(), "2.0.0": value(true) }, "2.0.0 fixed it.", /1\.1\.0 did not run, so the fix seen in 2\.0\.0 may have come there\./],
+    [{ "1.0.0": value(true), "2.0.0": value(false), "3.0.0": value(true), "3.1.0": notLoaded(), "4.0.0": value(false) }, "It broke 2 times. It is still broken in 4.0.0.", /3\.1\.0 did not run, so the break seen in 4\.0\.0 may have come there\./],
+    // Only a card can leave out a release between two that differ. A sweep never does.
+    [{ "1.0.0": value(true), "2.0.0": null, "3.0.0": value(false) }, "3.0.0 broke it. That is the newest release that ran.", /2\.0\.0 did not run, so the break seen in 3\.0\.0 may have come there\.$/],
+  ];
+  for (const [releases, headline, detail] of cases) {
+    const told = tell(sweep(releases));
+    assert.equal(told.headline, headline);
+    assert.match(told.detail, detail);
+  }
+});
+
+test("a very long answer is said in short, and kept in full", () => {
+  const long = value("x".repeat(3900));
+  const result = settle("1.0.0", [long, long], "y");
+  assert.equal(result.says, `gave "${"x".repeat(294)}…`);
+  assert.equal(result.outcome, long);
+});
+
+test("is right for every way in which six releases can come out", () => {
+  const outcomes = { pass: value(true), fail: value(false), skip: notLoaded(), left: null };
+  const ways = (length) => (length ? ways(length - 1).flatMap((way) => Object.keys(outcomes).map((state) => [...way, state])) : [[]]);
+  for (const way of [1, 2, 3, 4, 5, 6].flatMap(ways)) {
+    const verdict = sweep(Object.fromEntries(way.map((state, index) => [`${index}.0.0`, outcomes[state]])));
+    const said = Object.values(tell(verdict)).join(" ");
+    const story = `${way.join(", ")}: ${said}`;
+    // The same question asked in another way: look only at the releases that passed or failed.
+    const ran = way.flatMap((state, index) => (state === "pass" || state === "fail" ? [{ state, index }] : []));
+    const turns = ran.slice(1).map((one, at) => [ran[at], one]).filter(([before, after]) => before.state !== after.state);
+    const breaks = turns.filter(([before]) => before.state === "pass");
+    const status = !ran.length ? "nothing-ran" : breaks.length ? "first-bad" : turns.length ? "only-fixed" : ran[0].state === "pass" ? "no-release" : "every-release";
+    assert.equal(verdict.status, status, story);
+    assert.deepEqual(verdict.breaks.map((one) => [one.lastGood, one.firstBad]), breaks.map((pair) => pair.map(({ index }) => `${index}.0.0`)), story);
+    assert.equal(verdict.stillBad, ran.at(-1)?.state === "fail", story);
+    for (const [, after] of turns) assert.ok(said.includes(`${after.index}.0.0`), story);
+    if (!ran.length) continue;
+    // A release that did not run is spoken of when the change may be in it. Without a change,
+    // that is every one, unless its neighbours on both sides ran and came out the same.
+    const ranOn = (side) => side.find((state) => state !== "left");
+    const quiet = (state, index) => state === "left" && ranOn(way.slice(0, index).reverse()) && ranOn(way.slice(0, index).reverse()) === ranOn(way.slice(index + 1));
+    const doubtful = turns.length
+      ? ran.at(-1).index < way.length - 1 || turns.some(([before, after]) => after.index - before.index > 1)
+      : way.some((state, index) => (state === "skip" || state === "left") && !quiet(state, index));
+    assert.equal(said.includes("did not run"), doubtful, story);
+  }
 });

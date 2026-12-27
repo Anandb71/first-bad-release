@@ -3,11 +3,23 @@
 // A verdict needs three things: at least one release passes, at least one fails, and every
 // release gives the same answer each time it runs. Anything short of that gets a verdict
 // that says what is missing instead of naming a release.
+//
+// A verdict speaks only of releases that ran. When one that did not run could change it, the
+// verdict says which.
 
+import { RUN_ALL_UP_TO } from "./plan.js";
 import { canonical, formatValue, isUndefined, sameValue } from "./values.js";
+
+/** An answer is said up to this length. The outcome itself, and so a card, keeps all of it. */
+const LONGEST_SAID = 300;
 
 /** Say what one run came to, such as: gave "1 MB", or: threw TypeError: Expected a string. */
 export function sayOutcome(outcome) {
+  const said = sayInFull(outcome);
+  return said.length > LONGEST_SAID ? `${said.slice(0, LONGEST_SAID)}…` : said;
+}
+
+function sayInFull(outcome) {
   switch (outcome?.kind) {
     case undefined: return "was not run";
     case "value": return `gave ${formatValue(outcome.value)}`;
@@ -52,7 +64,7 @@ export function settle(version, outcomes, expect) {
   return { ...result, state: "flaky", says: [...new Set(runs.map((run) => sayOutcome(run.outcome)))].join(", then ") };
 }
 
-/** The result of a release that was left out, because its neighbours already gave the answer. */
+/** The result of a release that was left out. */
 export const notRun = (version) => ({ version, state: "not-run", says: "was not run", runs: 0, outcome: null });
 
 /** The releases in a list of results with one of the given states. */
@@ -78,16 +90,25 @@ export function judge(results, { testError = "" } = {}) {
   const failed = having(results, "fail");
   const flaky = having(results, "flaky");
   const skipped = having(results, "skip");
+  const leftOut = quietGaps(results);
   const verdict = {
     status: "",
     firstBad: null,
     lastGood: null,
     fixedIn: null,
     breaks: [],
+    // A bug that was there from the start: where it was first seen, and what fixed it.
     oldestBad: null,
+    firstFix: null,
     stillBad: false,
     newestRun: null,
     why: "",
+    // Left out, and nobody needs them: the releases that ran on both sides came out the same.
+    leftOut: leftOut.length,
+    // Everything else that did not run. The answer may be in there.
+    untested: having(results, "skip", "not-run").map((result) => result.version).filter((version) => !leftOut.includes(version)),
+    // The part of those that came out after the newest release that ran.
+    newer: [],
     counts: {
       pass: passed.length,
       fail: failed.length,
@@ -111,8 +132,8 @@ export function judge(results, { testError = "" } = {}) {
   if (!failed.length) return { ...verdict, status: "no-release" };
   if (!passed.length) return { ...verdict, status: failed.some(answered) ? "every-release" : "broken-test", why: mostCommon(failed.map((result) => result.says)) };
 
-  const { breaks, oldestBad, firstFix } = walk(results);
-  if (!breaks.length) return { ...verdict, status: "only-fixed", oldestBad, fixedIn: firstFix.version, unsure: firstFix.unsure };
+  const { breaks, oldestBad, firstFix, newer } = walk(results);
+  if (!breaks.length) return { ...verdict, status: "only-fixed", oldestBad, firstFix, fixedIn: firstFix.fixedIn, newer };
   const [first] = breaks;
   return {
     ...verdict,
@@ -122,12 +143,31 @@ export function judge(results, { testError = "" } = {}) {
     fixedIn: first.fixedIn,
     breaks,
     oldestBad,
+    firstFix,
+    newer,
   };
+}
+
+/** The releases left out between two that ran and came out the same. */
+function quietGaps(results) {
+  const quiet = [];
+  let gap = [];
+  let last = "";
+  for (const { version, state } of results) {
+    if (state === "not-run") {
+      gap.push(version);
+      continue;
+    }
+    if (state === last) quiet.push(...gap);
+    gap = [];
+    last = state;
+  }
+  return quiet;
 }
 
 /**
  * Walk the releases from old to new and write down every change from good to bad and back.
- * Releases that could not run between two different answers are kept as unsure, since the
+ * Releases that did not run between two different answers are kept as unsure, since the
  * change may have come in one of them.
  */
 function walk(results) {
@@ -138,11 +178,13 @@ function walk(results) {
   let firstFix = null;
   let unsure = [];
   for (const { version, state } of results) {
-    if (state === "skip") unsure.push(version);
-    if (state !== "pass" && state !== "fail") continue;
+    if (state !== "pass" && state !== "fail") {
+      unsure.push(version);
+      continue;
+    }
     if (state === "pass") {
       if (open) Object.assign(open, { fixedIn: version, unsureFix: unsure });
-      else if (!good && oldestBad) firstFix = { version, unsure };
+      else if (!good && oldestBad) firstFix = { fixedIn: version, unsureFix: unsure };
       open = null;
       good = version;
     } else if (open) {
@@ -155,7 +197,7 @@ function walk(results) {
     }
     unsure = [];
   }
-  return { breaks, oldestBad, firstFix };
+  return { breaks, oldestBad, firstFix, newer: unsure };
 }
 
 function mostCommon(texts) {
@@ -166,69 +208,74 @@ function mostCommon(texts) {
 
 const list = (items) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 
+const named = (versions) => (versions.length > 3 ? `${versions.length} releases from ${versions[0]} to ${versions.at(-1)}` : list(versions));
+
+const ended = (sentence) => (/[.!?…]$/.test(sentence) ? sentence : `${sentence}.`);
+
 /** Say a verdict in plain sentences: {headline, detail}. */
 export function tell(verdict) {
   const { headline, detail } = tellStatus(verdict);
-  const { notRun: left } = verdict.counts;
-  return { headline, detail: left ? `${detail} I left out ${left === 1 ? "1 release" : `${left} releases`} whose tested neighbours gave the same result.` : detail };
+  const { leftOut } = verdict;
+  if (!leftOut) return { headline, detail };
+  return { headline, detail: `${detail} I left out ${leftOut === 1 ? "1 release" : `${leftOut} releases`} whose tested neighbours gave the same result. A range of at most ${RUN_ALL_UP_TO} releases is run in full.` };
 }
 
 function tellStatus(verdict) {
-  const { status, breaks, why, newestRun } = verdict;
+  const { status, why, untested } = verdict;
   switch (status) {
     case "first-bad": return tellBreaks(verdict);
     case "only-fixed":
       return {
         headline: `${verdict.fixedIn} fixed it.`,
-        detail: `No release broke it, as far back as I could run. It was already bad in ${verdict.oldestBad}, the oldest release that ran.${unsureText(verdict.unsure, "the fix")}`,
+        detail: `No release that ran broke it. It was already bad in ${verdict.oldestBad}, the oldest one that ran.${doubtFix(verdict.firstFix)}${sayNewer(verdict)}`,
       };
     case "every-release":
       return {
-        headline: "Every release fails this test.",
-        detail: `The usual run ${why}. Either it never worked this way, or the expected value is wrong.`,
+        headline: "Every release that ran fails this test.",
+        detail: `The usual run ${ended(why)} Either it never worked this way in these releases, or the expected value is wrong.${untested.length ? ` ${named(untested)} did not run, so it may have worked there.` : ""}`,
       };
     case "no-release":
       return {
-        headline: "No release fails this test.",
-        detail: "Every release that ran gave the expected answer, so this test does not show the bug. The cause may be in your own code, in another package, or in something a browser does not have.",
+        headline: "No release that ran fails this test.",
+        detail: `They all gave the expected answer, so this test does not show the bug. The cause may be in your own code, in another package, or in something a browser does not have.${untested.length ? ` ${named(untested)} did not run, so it may also be there.` : ""}`,
       };
     case "flaky":
       return {
         headline: "The answer changes from run to run.",
-        detail: `${why}. A test that does not repeat proves nothing, so I name no release.`,
+        detail: `${ended(why)} A test that does not repeat proves nothing, so I name no release.`,
       };
     case "broken-test": return tellBroken(verdict);
     default:
       return { headline: "No release could run here.", detail: `${why ? `The usual release ${ended(why)} ` : ""}I can only run packages that work in a browser worker, without a page and without Node.` };
   }
+}
 
-  function tellBreaks({ oldestBad }) {
-    const [first] = breaks;
-    const early = oldestBad ? ` It was also bad early on, starting with ${oldestBad}.` : "";
-    if (breaks.length === 1) {
-      return {
-        headline: `${first.firstBad} broke it. ${first.fixedIn ? `${first.fixedIn} fixed it.` : newestRun === first.firstBad ? "That is the newest release." : `It is still broken in ${newestRun}.`}`,
-        detail: `${first.lastGood} is the last good release before it.${unsureText(first.unsure, "the break")}${unsureText(first.unsureFix, "the fix")}${early}`,
-      };
-    }
+function tellBreaks({ breaks, newestRun, oldestBad, firstFix, ...verdict }) {
+  const last = breaks.at(-1);
+  const doubts = breaks.map((one) => doubt(one.unsure, `the break seen in ${one.firstBad}`) + doubtFix(one)).join("");
+  const early = firstFix ? ` It was also bad early on, from ${oldestBad} until ${firstFix.fixedIn} fixed it.${doubtFix(firstFix)}` : "";
+  const rest = `${doubts}${sayNewer(verdict)}${early}`;
+  if (breaks.length === 1) {
     return {
-      headline: `It broke ${breaks.length} times. ${breaks.at(-1).fixedIn ? `${breaks.at(-1).fixedIn} is good again.` : `It is still broken in ${newestRun}.`}`,
-      detail: `${list(breaks.map((one) => (one.fixedIn ? `${one.firstBad} broke it until ${one.fixedIn}` : `${one.firstBad} broke it again`)))}.${early}`,
+      headline: `${last.firstBad} broke it. ${last.fixedIn ? `${last.fixedIn} fixed it.` : newestRun === last.firstBad ? "That is the newest release that ran." : `It is still broken in ${newestRun}.`}`,
+      detail: `${last.lastGood} is the last good release before it.${rest}`,
     };
   }
+  return {
+    headline: `It broke ${breaks.length} times. ${last.fixedIn ? `${last.fixedIn} is good again.` : `It is still broken in ${newestRun}.`}`,
+    detail: `${list(breaks.map((one) => (one.fixedIn ? `${one.firstBad} broke it until ${one.fixedIn}` : `${one.firstBad} broke it again`)))}.${rest}`,
+  };
 }
 
-const ended = (sentence) => (/[.!?]$/.test(sentence) ? sentence : `${sentence}.`);
+const doubt = (versions, what) => (versions.length ? ` ${named(versions)} did not run, so ${what} may have come there.` : "");
+
+const doubtFix = ({ fixedIn, unsureFix }) => doubt(unsureFix, `the fix seen in ${fixedIn}`);
+
+const sayNewer = ({ newer }) => (newer.length ? ` ${named(newer)} came later and did not run.` : "");
 
 function tellBroken({ why, counts }) {
-  if (why === "gave undefined") return { headline: "The test gives nothing back.", detail: "It gave undefined in every release that ran. A test has to return the value to compare." };
-  if (counts.fail) return { headline: "The test never gives an answer.", detail: `The usual run ${ended(why)} If that is the bug, it has always been there. If not, the test needs fixing.` };
-  if (counts.skip) return { headline: "The test asks for something no release has.", detail: `The usual release ${ended(why)}` };
+  if (why === "gave undefined") return { headline: "The test gives nothing back.", detail: "The usual run gave undefined. A test has to return the value to compare." };
+  if (counts.fail) return { headline: "The test never gives an answer.", detail: `The usual run ${ended(why)} If that is the bug, every release that ran has it. If not, the test needs fixing.` };
+  if (counts.skip) return { headline: "The test asks for an export that is not there.", detail: `The usual release ${ended(why)}` };
   return { headline: "The test cannot be read as JavaScript.", detail: ended(why) };
-}
-
-function unsureText(versions, what) {
-  if (!versions?.length) return "";
-  const shown = versions.length > 4 ? `${versions[0]} to ${versions.at(-1)}` : list(versions);
-  return ` ${shown} could not run, so ${what} may have come there.`;
 }
