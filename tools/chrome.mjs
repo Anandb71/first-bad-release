@@ -21,6 +21,13 @@ const PLACES = [
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Whether a promise settles in time. No timer is left behind, so the process can end. */
+async function inTime(promise, ms) {
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(resolve, ms, false); });
+  return Promise.race([promise.then(() => true), late]).finally(() => clearTimeout(timer));
+}
+
 export class Chrome {
   #child;
   #profile;
@@ -38,6 +45,8 @@ export class Chrome {
     chrome.#child = spawn(binary, [
       "--headless=new", "--remote-debugging-pipe", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check",
       "--disable-background-networking", "--disable-component-update", "--disable-extensions", "--disable-sync", "--mute-audio", "--hide-scrollbars",
+      // Chrome's own questions to Google are off, so what a test sees is what the page asks for.
+      "--disable-features=AutofillServerCommunication,PreconnectToSearch,AimEnabled",
       "about:blank",
     ], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
     chrome.#child.once("exit", () => {
@@ -47,12 +56,7 @@ export class Chrome {
     chrome.#child.stdio[4].setEncoding("utf8").on("data", (text) => chrome.#receive(text));
     chrome.#child.stdio[3].on("error", () => {});
     await chrome.send("Browser.getVersion");
-    await chrome.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: profile, eventsEnabled: true });
     return chrome;
-  }
-
-  get downloads() {
-    return this.#profile;
   }
 
   async version() {
@@ -83,41 +87,44 @@ export class Chrome {
     }
   }
 
-  /** Open a page in a new, clean browser context. */
-  async open(url, { width = 1280, height = 900, mobile = false } = {}) {
-    const { browserContextId } = await this.send("Target.createBrowserContext");
+  /**
+   * Open a page the way a new visitor would: with no storage, no cookies and no cache.
+   *
+   * proxy is the address of a proxy for this visitor. Addresses on this computer go around it.
+   */
+  async open(url, { width = 1280, height = 900, mobile = false, proxy } = {}) {
+    const { browserContextId } = await this.send("Target.createBrowserContext", proxy ? { proxyServer: proxy } : {});
+    const downloads = path.join(this.#profile, "downloads", browserContextId);
+    await this.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads, browserContextId });
     const { targetId } = await this.send("Target.createTarget", { url: "about:blank", browserContextId, width, height });
     const { sessionId } = await this.send("Target.attachToTarget", { targetId, flatten: true });
-    const page = new Page(this, sessionId, browserContextId);
+    const page = new Page(this, sessionId, browserContextId, downloads);
     this.#sessions.set(sessionId, (method, params) => page.receive(method, params));
     await Promise.all(["Page.enable", "Runtime.enable", "Log.enable", "Network.enable", "DOM.enable"].map((method) => page.send(method)));
-    await page.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: this.#profile, browserContextId }).catch(() => {});
-    await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: mobile ? 2 : 1, mobile });
+    // Several pages are open at once, and each one behaves as if it were in front.
+    await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    await page.resize({ width, height, mobile });
     await page.goto(url);
     return page;
   }
 
   async close() {
-    const { promise: gone, resolve } = Promise.withResolvers?.() ?? later();
-    if (this.#child.exitCode !== null || this.#child.signalCode) resolve();
-    else this.#child.once("exit", resolve);
+    const gone = new Promise((resolve) => {
+      if (this.#child.exitCode !== null || this.#child.signalCode) resolve();
+      else this.#child.once("exit", resolve);
+    });
     this.send("Browser.close").catch(() => {});
-    if (await Promise.race([gone.then(() => false), pause(4000).then(() => true)])) this.#child.kill("SIGKILL");
+    if (!await inTime(gone, 4000)) this.#child.kill("SIGKILL");
     await gone;
     await rm(this.#profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
-}
-
-function later() {
-  let resolve;
-  const promise = new Promise((done) => { resolve = done; });
-  return { promise, resolve };
 }
 
 export class Page {
   #chrome;
   #session;
   #context;
+  #downloads;
   #loaded = null;
 
   /** Everything that went wrong on the page: uncaught errors, blocked requests, console errors. */
@@ -125,10 +132,11 @@ export class Page {
   /** Every address the page asked for. */
   requests = [];
 
-  constructor(chrome, session, context) {
+  constructor(chrome, session, context, downloads) {
     this.#chrome = chrome;
     this.#session = session;
     this.#context = context;
+    this.#downloads = downloads;
   }
 
   send(method, params) {
@@ -145,10 +153,14 @@ export class Page {
 
   async goto(url) {
     const loaded = new Promise((resolve) => { this.#loaded = resolve; });
-    const { errorText } = await this.send("Page.navigate", { url });
+    const { errorText, loaderId } = await this.send("Page.navigate", { url });
     if (errorText) throw new Error(`${url}: ${errorText}`);
-    // A change after the # is not a new page, so nothing loads.
-    await Promise.race([loaded, pause(15000)]);
+    // A change after the # is not a new page. It has no loader, and nothing loads.
+    if (loaderId && !await inTime(loaded, 15000)) throw new Error(`${url} did not load within 15 seconds.`);
+  }
+
+  resize({ width, height = 900, mobile = false }) {
+    return this.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: mobile ? 2 : 1, mobile });
   }
 
   /** Run a function in the page with plain arguments and give back what it returns. */
@@ -163,7 +175,10 @@ export class Page {
   async waitFor(what, work, { timeout = 30000, args = [] } = {}) {
     const end = Date.now() + timeout;
     for (;;) {
-      const value = await this.evaluate(work, ...args);
+      const value = await this.evaluate(work, ...args).catch((error) => {
+        // The page may be loading again. Ask the new one.
+        if (!/context|navigated/i.test(error.message)) throw error;
+      });
       if (value) return value;
       if (Date.now() > end) throw new Error(`Waited ${timeout / 1000} seconds for ${what}.`);
       await pause(100);
@@ -221,14 +236,14 @@ export class Page {
     await writeFile(file, Buffer.from((await this.send("Page.captureScreenshot", options)).data, "base64"));
   }
 
+  /** Wait for a download to finish, and give its path and what is in it. */
+  async download(name, timeout = 10000) {
+    const file = path.join(this.#downloads, name);
+    for (const end = Date.now() + timeout; Date.now() < end; await pause(100)) if (existsSync(file)) return { file, text: await readFile(file, "utf8") };
+    throw new Error(`${name} was not saved.`);
+  }
+
   close() {
     return this.#chrome.send("Target.disposeBrowserContext", { browserContextId: this.#context }).catch(() => {});
   }
-}
-
-/** Wait for a download to finish and read it. */
-export async function readDownload(folder, name, timeout = 10000) {
-  const file = path.join(folder, name);
-  for (const end = Date.now() + timeout; Date.now() < end; await pause(100)) if (existsSync(file)) return { file, text: await readFile(file, "utf8") };
-  throw new Error(`${name} was not saved.`);
 }

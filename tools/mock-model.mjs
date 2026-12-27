@@ -31,7 +31,7 @@ export function nextStep({ messages, tools = [] }) {
   for (const message of messages.slice(lastUser + 1)) if (message.role === "tool") (got[message.name] ??= []).push(readResult(message.content));
   if (offered.has("website_sweep_releases")) return bugDesk(said, got, offered);
   if (offered.has("website_read_release_notes")) return notesReader(said, got);
-  const partner = [...offered].find((name) => name.endsWith("_first_bad_release"));
+  const partner = [...offered].find((name) => /(?:^|_)first_bad_release$/.test(name));
   if (partner) return got[partner] ? say(`First Bad Release says: ${textOf(got[partner][0])}`) : call(partner, { request: said });
   return say("I am a script that only knows the bug desk.");
 }
