@@ -29,6 +29,9 @@ A test is the body of an async function. `pkg` is the package. `pkg.default` is 
 export, or all of `module.exports`, and `pkg.name` is a named export. The test returns a
 value, and a release passes when that value equals `expect`.
 
+Take what you need from `pkg` by name. A release without that export is then skipped, and not
+counted as broken.
+
 ## The files
 
 | File | What it does |
@@ -71,12 +74,15 @@ is one of `value`, `threw`, `timeoutMs`, `missing` (the release has no such expo
 not run. What JSON cannot hold is written as `{"$undefined": true}`, `{"$number": "NaN"}`
 and so on.
 
+`runs` says how often each release ran, and `limitMs` how long one run could take. A rerun
+keeps to that limit, within 0.1 to 10 seconds, and always runs each release twice.
+
 In a link, the card is compressed and sits after the `#`, which browsers never send to a
-server.
+server. It ends with a checksum, so a link that lost or changed a letter is refused.
 
 ## Serving it
 
 Keep `sandbox.html` a file of its own, next to `runner.js`. The page around it needs
 `frame-src 'self'` and `connect-src https://data.jsdelivr.com https://cdn.jsdelivr.net` when
 it sets a policy. Never add `allow-same-origin` to the frame: package code would then share
-the site's origin and storage.
+the site's origin and storage. `sandbox.html` does nothing in such a frame.

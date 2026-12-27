@@ -63,8 +63,8 @@ On the page, open **AI model settings** and then **Advanced settings**, and fill
 | Model | `scripted-stand-in` |
 | Provider URL | `http://127.0.0.1:8181/v1` |
 
-Press **Save and start** and ask: *Run the example on the page and tell me which release
-broke it.*
+Press **Save and start** and ask: *Run the escape-string-regexp example and tell me which
+release broke it.* Saving loads the page again. What you typed in the editor stays in the tab.
 
 The script knows only the two examples. It shows that the agents, the tools and the
 questions to you work together. It says nothing about how well a real model writes a test.
@@ -85,8 +85,11 @@ Package code is code by strangers, and so is a test on a card. So:
 * Every run gets a new worker in a sandboxed frame with an origin of its own. It cannot see
   the page, its storage or your key.
 * The frame cannot reach the network, except to import npm packages from jsDelivr.
-* A test that takes longer than two seconds is stopped.
-* A card runs nothing until you press the button.
+* A run is stopped after two seconds. A card can ask for more time, up to ten seconds.
+* Opening a card runs nothing. It runs when you press the button, or when you ask the bug desk
+  to run it again.
+* The bug desk can put its test in the editor, run it and give the card a title without asking
+  you. What you had typed can be put back.
 * An issue draft opens only after you have seen all of it and said yes. It fills in GitHub's
   own form, and nothing is filed until you press the button there.
 * The bug desk can ask one other site,
@@ -97,7 +100,10 @@ Package code is code by strangers, and so is a test on a card. So:
 What it cannot do:
 
 * It runs packages that work in a browser worker. A package that needs Node or a web page is
-  marked as could not run, and gets no blame.
+  marked as could not run, and gets no blame. One that only behaves differently without a page
+  can still turn red. On 27 December 2026 I loaded the newest release
+  of the 150 most downloaded npm packages this way: 115 loaded, and 107 of those have a
+  function to call.
 * It uses the browser builds that jsDelivr makes, with the dependency versions jsDelivr
   picked. What you install may differ.
 * It goes by version number, not by date, and leaves prereleases out.
@@ -107,17 +113,23 @@ What it cannot do:
 ## Tests
 
 ```sh
-npm test                # 100 unit tests. No network.
-npm run test:browser    # 17 tests in headless Chrome. Needs the internet.
+npm test                # 146 unit tests. No network.
+npm run test:browser    # 24 tests in headless Chrome. Needs the internet.
 ```
 
 All of them passed on 27 December 2026, with Node 22.11 and Chrome 157. The first takes about
-a second and the second about ten. If Chrome is not found, set `CHROME` to its path.
+a second and the second about 15. If Chrome is not found, set `CHROME` to its path.
 
 The browser tests click through both examples, open, forge and rerun cards, attack the
-sandbox, and take the bug desk from a plain sentence to a verdict with the scripted model.
+sandbox, and take the bug desk from a plain sentence to a verdict, a card and an issue draft
+with the scripted model.
 Every page sits behind a small proxy that lets only jsDelivr and GitHub's API through and
 writes down what the browser asks for, so a leak would show.
+
+I also took the main path through the site once in Firefox 157 and in WebKit 26.5, the engine
+behind Safari: both examples, a card, a hostile card, an endless loop and the chat with the
+scripted model. Both gave the same verdicts as Chrome. WebKit could not open https addresses on
+my machine, so there a script handed it the files from jsDelivr.
 
 ## The challenge's own check
 
