@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Scripts come from this site only. The card's test runs in repro-card/sandbox.html,
+         never in this page. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src https://data.jsdelivr.com https://cdn.jsdelivr.net; frame-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+    <!-- A card sits in the address, after the #. Do not hand it to the sites it links to. -->
+    <meta name="referrer" content="no-referrer">
+    <meta name="description" content="Open a repro card: a bug in an npm package, with the test that shows it and what every release answered. Run it again in your own browser.">
+    <meta name="theme-color" content="#0e1830">
+    <title>Repro card · First Bad Release</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="styles.css">
+    <script type="module" src="app/card-page.js"></script>
+  </head>
+  <body>
+    <header class="top wrap">
+      <a class="brand" href="./">First Bad Release</a>
+      <nav aria-label="Main">
+        <a href="./">Find a bad release</a>
+        <a id="open-another" href="card.html" hidden>Open another card</a>
+      </nav>
+    </header>
+
+    <main>
+      <section id="opener" class="opener wrap" aria-labelledby="opener-title">
+        <h1 id="opener-title">Open a repro card</h1>
+        <p class="lead">A repro card is a bug in an npm package, with the test that shows it and what every release answered. You can run it again in your own browser and see for yourself.</p>
+        <div id="drop" class="drop">
+          <label for="card-file">Choose a card file, or drop one here</label>
+          <input id="card-file" type="file" accept=".json,application/json">
+        </div>
+        <form id="card-form" class="card-form" novalidate>
+          <label for="card-input">Or paste a card link, or what is in the file</label>
+          <textarea id="card-input" class="code" rows="4" autocomplete="off" spellcheck="false"></textarea>
+          <div class="buttons"><button type="submit" class="primary">Open the card</button></div>
+        </form>
+        <p id="opener-message" class="form-message" role="alert"></p>
+      </section>
+
+      <article id="opened" hidden>
+        <div class="wrap card-head">
+          <p id="card-made" class="hint"></p>
+          <h1 id="card-title" tabindex="-1"></h1>
+        </div>
+        <section id="result" class="band" aria-labelledby="verdict">
+          <div class="wrap">
+            <p id="subject" class="subject"></p>
+            <h2 id="verdict" class="verdict"></h2>
+            <p id="verdict-detail" class="verdict-detail"></p>
+            <ol id="strip" class="strip" aria-label="Releases, oldest first"></ol>
+            <p id="strip-line" class="strip-line"></p>
+          </div>
+        </section>
+        <div class="wrap card-body">
+          <section aria-labelledby="rerun-title">
+            <h2 id="rerun-title" aria-live="polite">Do not take the card's word for it</h2>
+            <p id="rerun-text"></p>
+            <div class="buttons">
+              <button type="button" id="rerun" class="primary">Run it in my browser</button>
+              <button type="button" id="stop" hidden>Stop</button>
+              <a id="edit-card" class="button">Change the test</a>
+              <button type="button" id="copy-link">Copy the link</button>
+              <button type="button" id="save-file">Download the card</button>
+            </div>
+          </section>
+          <section aria-labelledby="test-title">
+            <h2 id="test-title">The test</h2>
+            <pre id="card-test" class="listing" tabindex="0"></pre>
+            <p>The right answer is <code id="card-expect"></code></p>
+            <p class="hint"><code>pkg</code> is the package. Someone else may have written this test. It runs in a sandbox that has no access to this page, and to no network except npm packages on jsDelivr.</p>
+          </section>
+        </div>
+      </article>
+    </main>
+
+    <footer class="wrap">
+      <p>Built by Anand Biju for the Cognizant Open Agentic Web Challenge. It has no ties to npm, jsDelivr or GitHub.</p>
+    </footer>
+  </body>
+</html>

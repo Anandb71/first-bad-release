@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "first_bad_release",
+      "front_man": "bug_desk",
+      "aliases": [
+        "first_bad_release",
+        "bug_desk"
+      ],
+      "url": "first_bad_release"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

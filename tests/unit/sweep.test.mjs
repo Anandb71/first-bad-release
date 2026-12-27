@@ -1,32 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ReproRunner } from "../../site/repro-card/runner.js";
-
-/** A runner whose releases answer from a rule instead of from a browser. */
-class PretendRunner extends ReproRunner {
-  runs = [];
-
-  constructor(answer, testError = "") {
-    super({ sandbox: "none", lanes: 4 });
-    this.answer = answer;
-    this.testError = testError;
-  }
-
-  async compile() {
-    return this.testError;
-  }
-
-  async run({ version }, { signal } = {}) {
-    signal?.throwIfAborted();
-    this.runs.push(version);
-    await new Promise((resolve) => setTimeout(resolve, Math.random() * 3));
-    return this.answer(version, this.runs.filter((one) => one === version).length);
-  }
-}
-
-const value = (data) => ({ kind: "value", value: data });
-const patch = (version) => Number(version.split(".")[2]);
-const versions = (count) => Array.from({ length: count }, (_, i) => `1.0.${i}`);
+import { patch, PretendRunner, value, versions } from "./support.mjs";
 
 test("runs every release twice and keeps them in order", async () => {
   const runner = new PretendRunner((version) => value(patch(version) < 7));
