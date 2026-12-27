@@ -15,6 +15,8 @@ export const LONGEST_TEST = 8000;
 const NOT_FETCHED = /dynamically imported module|importing a module script failed/i;
 /** What jsDelivr's build of a package throws when the package uses a part of Node that no browser has. */
 const NODE_PART = /unsupported Node\.js built-in module "(?:node:)?([^"]+)"/;
+/** What code throws when it reaches for something that is not there. */
+const NOT_THERE = /\b(?:of|is) undefined\b|\bundefined (?:is|has)\b|is not a (?:function|constructor)/;
 
 export class ReproRunner {
   #sandbox;
@@ -83,17 +85,18 @@ export class ReproRunner {
   /**
    * Run the test across the releases and judge the results.
    *
-   * versions: oldest first. onResult(result, results) is called as each release finishes.
-   * Gives {results, verdict}. A package with very many releases is bisected, and the
-   * releases that were not needed are marked not-run.
+   * versions: oldest first. A package with very many releases is bisected, and the ones that
+   * were not needed are marked not-run. first names releases to run before any other.
+   *
+   * onStart() is called when the test turned out to be readable and the first release is
+   * about to run, onResult(result, results) as each release finishes. Gives {results, verdict}.
    */
-  async sweep({ package: packageName, versions, test, expect, runs = 2, limitMs }, { signal, onResult } = {}) {
+  async sweep({ package: packageName, versions, first = [], test, expect, runs = 2, limitMs }, { signal, onStart, onResult } = {}) {
     const testError = await this.compile(test, { signal });
     if (testError) return { results: [], verdict: judge([], { testError }) };
+    onStart?.();
     const found = new Map();
-    for (;;) {
-      const batch = nextToRun(versions, found);
-      if (!batch.length) break;
+    for (let batch = first.length ? first : nextToRun(versions, found); batch.length; batch = nextToRun(versions, found)) {
       const queue = [...batch];
       const lane = async () => {
         while (queue.length) {
@@ -103,7 +106,12 @@ export class ReproRunner {
           onResult?.(result, found);
         }
       };
-      await Promise.all(Array.from({ length: Math.min(this.#lanes, batch.length) }, lane));
+      try {
+        await Promise.all(Array.from({ length: Math.min(this.#lanes, batch.length) }, lane));
+      } finally {
+        // When one lane fails, the sweep is over. The others must not go on by themselves.
+        queue.length = 0;
+      }
     }
     const results = versions.map((version) => found.get(version) ?? notRun(version));
     return { results, verdict: judge(results) };
@@ -128,8 +136,9 @@ export class ReproRunner {
     if (nodePart) return { kind: "needs", name: `Node's ${nodePart} module` };
     if (outcome.kind === "needs" && ["window", "global"].includes(outcome.name)) {
       const again = await this.#job({ ...job, asPage: true }, signal, limitMs);
-      // An error may only mean that more of a page is missing, so only an answer counts.
-      if (again.kind !== "threw" && again.kind !== "timeout") return again;
+      // When it now misses something else, or waits for it, it wants more of a page than the name.
+      const wantsMore = again.kind === "timeout" || (["threw", "not-loaded"].includes(again.kind) && again.message.startsWith("TypeError") && NOT_THERE.test(again.message));
+      if (!wantsMore) return again;
     }
     return outcome;
   }
@@ -194,7 +203,7 @@ export class ReproRunner {
         else job?.finish(data.result);
       };
       frame.addEventListener("load", () => {
-        frame.contentWindow.postMessage({ type: "repro-card", harness: `(${harness})();` }, "*", [port2]);
+        frame.contentWindow.postMessage({ type: "repro-card", harness: String(harness) }, "*", [port2]);
       }, { once: true });
       frame.src = this.#sandbox;
       document.body.append(frame);

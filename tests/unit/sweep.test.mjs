@@ -39,6 +39,34 @@ test("bisects a package with very many releases and marks the rest", async () =>
   assert.equal(verdict.counts.notRun, 900 - runner.runs.length / 2);
 });
 
+test("runs the releases it is told to run first, and then closes in on what they show", async () => {
+  const runner = new PretendRunner((version) => value(patch(version) < 611));
+  const first = ["1.0.0", "1.0.600", "1.0.620", "1.0.899"];
+  const { verdict } = await runner.sweep({ package: "thing", versions: versions(900), first, test: "return 1;", expect: true });
+  assert.deepEqual([...new Set(runner.runs)].slice(0, 4).sort(), first);
+  assert.deepEqual([verdict.lastGood, verdict.firstBad], ["1.0.610", "1.0.611"]);
+  assert.ok(runner.runs.length < 20, `${runner.runs.length} runs`);
+});
+
+test("says when it starts, and not for a test that cannot be read", async () => {
+  for (const [testError, starts] of [["", 1], ["SyntaxError: nope", 0]]) {
+    let started = 0;
+    await new PretendRunner(() => value(true), testError).sweep({ package: "thing", versions: versions(3), test: "return 1;", expect: true }, { onStart: () => { started += 1; } });
+    assert.equal(started, starts);
+  }
+});
+
+test("a sweep that fails halfway leaves nothing running", async () => {
+  const runner = new PretendRunner((version) => {
+    if (patch(version) === 1) throw new Error("This browser could not start the sandbox.");
+    return value(true);
+  });
+  await assert.rejects(runner.sweep({ package: "thing", versions: versions(100), test: "return 1;", expect: true }), /could not start the sandbox/);
+  const { length } = runner.runs;
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.ok(runner.runs.length <= length + 8, `${runner.runs.length - length} runs after the end`);
+});
+
 test("stops when it is told to", async () => {
   const stop = new AbortController();
   const runner = new PretendRunner(() => value(true));

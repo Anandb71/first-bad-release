@@ -236,7 +236,7 @@ describe("First Bad Release in a real browser", { concurrency: 3 }, () => {
     await page.click("#bug-expect");
     await page.press("Enter");
     assert.equal(await settled(page), "no-release");
-    assert.equal(await text(page, "#verdict"), "No release fails this test.");
+    assert.equal(await text(page, "#verdict"), "No release that ran fails this test.");
     assert.deepEqual(await page.evaluate(() => ["#aftermath", "#card", "#notes"].map((part) => document.querySelector(part).hidden)), [true, true, true]);
   });
 
@@ -254,7 +254,7 @@ describe("First Bad Release in a real browser", { concurrency: 3 }, () => {
     assert.equal(await tried({ ...good, expect: "" }, "#verdict-detail"), "Say what the right answer is.");
     assert.equal(await tried({ ...good, from: "3.0.0", to: "1.0.0" }, "#verdict-detail"), "3.0.0 comes after 1.0.0. Swap the two versions.");
     assert.equal(await tried({ ...good, test: "return (;" }, "#verdict"), "The test cannot be read as JavaScript.");
-    assert.equal(await tried({ ...good, test: "return pkg.nothing('a');" }, "#verdict"), "The test asks for something no release has.");
+    assert.equal(await tried({ ...good, test: "return pkg.nothing('a');" }, "#verdict"), "The test asks for an export that is not there.");
     assert.equal(await tried({ ...good, test: "pkg.default('a');" }, "#verdict"), "The test gives nothing back.");
   });
 
@@ -275,8 +275,8 @@ describe("First Bad Release in a real browser", { concurrency: 3 }, () => {
 
   check("a package that cannot run here gets a reason and no blame", async (visit) => {
     const page = await visit("", { expect: [/status of 404.*type-fest/] });
-    const said = async (name, from, to) => {
-      await fillIn(page, { package: name, from, to, test: "return 1;", expect: "1" });
+    const said = async (name, from, to, test = "return 1;") => {
+      await fillIn(page, { package: name, from, to, test, expect: "1" });
       await page.click("#run");
       assert.equal(await settled(page), "nothing-ran");
       assert.deepEqual([...new Set(Object.values(await strip(page)).map((cell) => cell.state))], ["skip"]);
@@ -284,7 +284,29 @@ describe("First Bad Release in a real browser", { concurrency: 3 }, () => {
     };
     assert.equal(await said("commander", "14.0.0", "14.0.1"), "14.0.0 could not run. It needs Node's child_process module, which a browser worker does not have.");
     assert.equal(await said("type-fest", "4.40.0", "4.40.1"), "4.40.0 could not run. It could not be loaded. It names no file that a browser could load. Packages with only types or data are like that.");
+    assert.equal(await said("get-size", "2.0.3", "3.0.0", "return pkg.default({ nodeType: 1 });"), "2.0.3 could not run. It needs document, which a browser worker does not have.");
+    await page.click('#strip [data-version="3.0.0"] button');
+    assert.equal(await text(page, "#strip-line"), "3.0.0 could not run. It needs getComputedStyle, which a browser worker does not have.");
     assert.equal(await text(page, "#verdict"), "No release could run here.");
+  });
+
+  check("the sandbox does nothing in a frame that is not one", async (visit) => {
+    const page = await visit("card.html");
+    const answer = (sandbox) => page.evaluate((flags) => new Promise((resolve) => {
+      const frame = document.createElement("iframe");
+      if (flags) frame.setAttribute("sandbox", flags);
+      frame.src = "repro-card/sandbox.html";
+      frame.onload = () => {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = ({ data }) => resolve(data);
+        frame.contentWindow.postMessage({ type: "repro-card", harness: "function () {}" }, "*", [port2]);
+        setTimeout(() => resolve("nothing"), 500);
+      };
+      document.body.append(frame);
+    }), sandbox);
+    assert.deepEqual(await answer("allow-scripts"), { ready: true });
+    assert.equal(await answer("allow-scripts allow-same-origin"), "nothing");
+    assert.equal(await answer(""), "nothing");
   });
 
   check("an answer that changes names no release, and a wrong type gets a hint", async (visit) => {

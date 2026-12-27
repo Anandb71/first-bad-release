@@ -4,7 +4,8 @@
 // fresh worker from it for every single run. So it has to stand on its own: nothing from
 // outside the function exists in there.
 
-export function harness() {
+/** pageNames: the globals of a web page, which sandbox.html looks up in its own window. */
+export function harness(pageNames) {
   "use strict";
 
   // The package and the test share this worker and may replace globals. Keep the originals
@@ -17,7 +18,9 @@ export function harness() {
   const LONGEST_ANSWER = 4000;
   // What a page or Node has and this worker does not. A package that asks for one of these
   // cannot run here, which says nothing about the bug.
-  const ELSEWHERE = /^(?:window|document|localStorage|sessionStorage|Element|HTML\w*Element|Node|DOMParser|XMLSerializer|MutationObserver|Image|process|global|Buffer|require|module|exports|__dirname|__filename|setImmediate|SharedArrayBuffer)$/;
+  const ELSEWHERE = new Set([...pageNames, "process", "global", "Buffer", "require", "module", "exports", "__dirname", "__filename", "setImmediate", "clearImmediate", "SharedArrayBuffer"]);
+  // A page has these as well, but whoever trips over one forgot to declare a variable.
+  for (const word of ["name", "status", "event", "length", "top", "parent", "open", "close", "closed", "print", "stop", "find", "focus", "blur", "external", "frames"]) ELSEWHERE.delete(word);
 
   /** Turn any value into plain data. What JSON cannot hold becomes {"$kind": text}. */
   const toData = (value, parents = []) => {
@@ -65,24 +68,29 @@ export function harness() {
 
   /**
    * The `pkg` a test sees. pkg.default and pkg.anyName work the same for ES modules and
-   * for CommonJS, where every name sits on the default export. Names the release does not
-   * have are written down, so a renamed export is not mistaken for a bug.
+   * for CommonJS, where every name sits on the default export.
+   *
+   * asked keeps what the test looked for in vain, so a renamed export is not mistaken for a
+   * bug: the names in missing, and in stuck whether the last look was such a one.
    */
-  const asPackage = (namespace, missing) => {
+  const asPackage = (namespace, asked) => {
     const main = mainOf(namespace);
     const places = [namespace, namespace.default, main].filter(canHoldNames);
     const holderOf = (name) => places.find((place) => name in place);
+    const lookFor = (name, found) => {
+      asked.stuck = !found;
+      if (!found) asked.missing.add(name);
+    };
     const read = (name) => {
-      if (name === "default" && main !== undefined) return main;
-      const holder = holderOf(name);
-      if (holder) return holder[name];
+      const holder = name === "default" && main !== undefined ? { default: main } : holderOf(name);
       // "then" is what await looks for, not the test.
-      if (typeof name === "string" && name !== "then" && name !== "toJSON") missing.add(name);
-      return undefined;
+      if (holder || (typeof name === "string" && name !== "then" && name !== "toJSON")) lookFor(name, Boolean(holder));
+      return holder?.[name];
     };
     const needsMain = () => {
-      if (typeof main !== "function") throw new TypeError("pkg is not a function here. Call one of its exports, such as pkg.default(...) or pkg.name(...).");
-      return main;
+      if (typeof main === "function") return main;
+      lookFor("default", main !== undefined);
+      throw new TypeError("pkg is not a function here. Call one of its exports, such as pkg.default(...) or pkg.name(...).");
     };
     // A bound function can be called and constructed, and has no fixed properties of its own.
     const target = function () {}.bind();
@@ -99,6 +107,31 @@ export function harness() {
     });
   };
 
+  /**
+   * The exports a test could not do without and this release does not have. text is the error
+   * the test ran into, or an answer that speaks of one.
+   *
+   * A test may look for one export and fall back on another, and then the answer counts. So a
+   * missing name is only to blame when the error names it, or when the test looked for
+   * nothing else after it. A missing export is undefined, so an error about null is not its
+   * doing either.
+   */
+  const lacking = (asked, test, main, text) => {
+    const missing = new Map(Array.from(asked.missing, (name) => [name, name]));
+    let { stuck } = asked;
+    // What a test takes from pkg.default is out of sight, so those names come from its code.
+    for (const [, one, several] of test.matchAll(/\bpkg\.default\.([\w$]+)|\{([^{}]*)\}\s*=\s*pkg\.default\b/g)) {
+      for (const name of (one ?? several).split(",").map((part) => part.split(/[:=]/)[0].trim())) {
+        if (!name || !canHoldNames(main) || name in main) continue;
+        if (!missing.has(name)) missing.set(name, `default.${name}`);
+        stuck = true;
+      }
+    }
+    const [, named] = /([\w$]+) is not a (?:function|constructor)/.exec(text) || [];
+    if (missing.has(named)) return [missing.get(named)];
+    return stuck && !/\b(?:of|is|object) null\b|\bnull is\b/.test(text) ? [...missing.values()] : [];
+  };
+
   /** Whether an error came out of the package's own code, by the first line of its stack. */
   const thrownByPackage = (error, host) => {
     const stack = String((error && error.stack) || "");
@@ -107,11 +140,12 @@ export function harness() {
     return (lines.find((line) => /^\s+at\s|@/.test(line)) || "").includes(host);
   };
 
-  /** The page or Node global that a ReferenceError says is missing here, or "". */
+  /** The global of a page or of Node that an error says is missing here, or "". */
   const neededElsewhere = (error) => {
-    if (!(error instanceof ReferenceError)) return "";
-    const [, name] = /^(?:Can't find variable: )?([\w$]+)(?: is not defined)?$/.exec(error.message) || [];
-    return name && ELSEWHERE.test(name) ? name : "";
+    const { message } = error || {};
+    const [, name] = (error instanceof ReferenceError && /^(?:Can't find variable: )?([\w$]+)(?: is not defined)?$/.exec(message))
+      || (error instanceof TypeError && /\b(?:window|self|globalThis|global)\.([\w$]+) is not a (?:function|constructor)/.exec(message)) || [];
+    return name && ELSEWHERE.has(name) ? name : "";
   };
 
   /** The names a release exports, so a test can be written against what is really there. */
@@ -167,24 +201,30 @@ export function harness() {
     // The pause lets this message out before a test that never comes back.
     send({ kind: "loaded" });
     await new Promise((resolve) => later(resolve, 0));
-    const missing = new Set();
+    const asked = { missing: new Set(), stuck: false };
+    const lacks = (text) => lacking(asked, test, mainOf(namespace), text);
     const started = time();
     let value;
     try {
-      value = await run(asPackage(namespace, missing));
+      value = await run(asPackage(namespace, asked));
     } catch (error) {
       const ms = time() - started;
       const byPackage = thrownByPackage(error, new URL(url).host);
-      if (!byPackage && missing.size && error instanceof TypeError) send({ kind: "missing", names: [...missing] });
-      else if (byPackage && neededElsewhere(error)) send({ kind: "needs", name: neededElsewhere(error) });
+      const needs = byPackage && neededElsewhere(error);
+      const names = !byPackage && error instanceof TypeError ? lacks(error.message) : [];
+      if (needs) send({ kind: "needs", name: needs });
+      else if (names.length) send({ kind: "missing", names });
       else send({ kind: "threw", name: String((error && error.name) || "Error"), message: describe(error), ms });
       return;
     }
     const ms = time() - started;
     try {
       const data = toData(value);
-      const { length } = stringify(data);
-      if (length > LONGEST_ANSWER) send({ kind: "threw", name: "TooLong", message: `an answer of ${length} characters, which is over the limit of ${LONGEST_ANSWER}. Return something smaller`, ms });
+      const text = stringify(data);
+      // A test that catches errors may hand over the one about a missing export as its answer.
+      const names = /TypeError|is not a (?:function|constructor)/.test(text) ? lacks(text) : [];
+      if (names.length) send({ kind: "missing", names });
+      else if (text.length > LONGEST_ANSWER) send({ kind: "threw", name: "TooLong", message: `an answer of ${text.length} characters, which is over the limit of ${LONGEST_ANSWER}. Return something smaller`, ms });
       else send({ kind: "value", value: data, ms });
     } catch (error) {
       send({ kind: "threw", name: "Unreadable", message: `an answer that could not be read (${describe(error)})`, ms });
