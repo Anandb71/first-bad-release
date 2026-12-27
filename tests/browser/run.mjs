@@ -199,11 +199,12 @@ describe("First Bad Release in a real browser", { concurrency: 3 }, () => {
     const tries = `
       const seen = ["document", "localStorage", "indexedDB", "parent", "cookieStore"].map((name) => { try { return typeof globalThis[name].open === "function" ? "locked" : "open"; } catch { return "none"; } });
       const out = "https://example.com/?secret";
-      const leaks = [() => fetch(out), () => import(out), () => importScripts(out), () => navigator.sendBeacon(out) || Promise.reject(), () => new Promise((yes, no) => { const socket = new WebSocket("wss://example.com"); socket.onopen = yes; socket.onerror = no; })];
+      const leaks = [() => fetch(out), () => import(out), () => importScripts(out), () => navigator.sendBeacon(out) || Promise.reject(), () => new Promise((yes, no) => { const socket = new WebSocket("wss://example.com"); socket.onopen = yes; socket.onerror = no; }),
+        () => new Promise((yes, no) => { const worker = new Worker("https://cdn.jsdelivr.net/npm/ms@2.1.3/index.js"); worker.onerror = no; setTimeout(yes, 1000); })];
       for (const leak of leaks) { try { await leak(); seen.push("got out"); } catch { seen.push("blocked"); } }
       try { seen.push(indexedDB.open("x") && "stored"); } catch { seen.push("no storage"); }
       return seen.join(", ") + ", " + self.origin;`;
-    const held = "none, none, locked, none, none, blocked, blocked, blocked, blocked, blocked, no storage, null";
+    const held = "none, none, locked, none, none, blocked, blocked, blocked, blocked, blocked, blocked, no storage, null";
     const page = await visit(await cardAddress(card({ title: markup, test: tries, expect: held, answers: { "5.0.0": { value: markup } } })));
     assert.equal(await text(page, "#card-title"), markup);
     await page.click("#rerun");

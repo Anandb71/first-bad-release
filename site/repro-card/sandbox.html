@@ -6,6 +6,8 @@
 
   The policy below holds for this page and for every worker it starts. Scripts come only
   from npm packages on jsDelivr, and there is no fetch, no XMLHttpRequest and no WebSocket.
+  jsDelivr is named under worker-src too, because Firefox checks there what a package imports
+  inside a worker. No worker can start from it: browsers refuse one from another origin.
   Eval is allowed on purpose: everything in here is untrusted already, the test itself is
   compiled from text, and some packages build functions the same way.
 
@@ -15,7 +17,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: https://cdn.jsdelivr.net/npm/; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: https://cdn.jsdelivr.net/npm/; worker-src blob: https://cdn.jsdelivr.net/npm/; connect-src 'none'; base-uri 'none'; form-action 'none'">
     <meta name="referrer" content="no-referrer">
     <meta name="robots" content="noindex">
     <title>Repro card sandbox</title>
