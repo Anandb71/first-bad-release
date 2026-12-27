@@ -103,6 +103,12 @@ export const settled = (page) => page.waitFor("the sweep to end", () => {
   return !["idle", "running"].includes(status) && status;
 });
 
+/** Wait until the page says why a sweep did not run, and give its words. */
+export const refused = (page) => page.waitFor("the reason", () => document.querySelector("#stop").hidden && document.querySelector("#refusal").textContent);
+
+/** What the editor holds, by field. */
+export const editor = (page) => page.evaluate(() => Object.fromEntries(new FormData(document.querySelector("#bug-form"))));
+
 /** Wait until the release notes were looked up, and give what the page says about them. */
 export const notesOf = (page) => page.waitFor("the release notes", () => {
   const notes = document.querySelector("#notes-list").textContent;

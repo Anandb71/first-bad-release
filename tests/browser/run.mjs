@@ -9,14 +9,14 @@
 // A picture of every page of a failed test goes to tests/browser/output.
 
 import assert from "node:assert/strict";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { packCard } from "../../site/repro-card/card.js";
 import { Chrome } from "../../tools/chrome.mjs";
 import { serveModel } from "../../tools/mock-model.mjs";
 import { serve } from "../../tools/serve.mjs";
-import { ask, connect, fillIn, notesOf, openGate, serveOtherSite, settled, strip, text, tooNarrow, WEB } from "./support.mjs";
+import { ask, connect, editor, fillIn, notesOf, openGate, refused, serveOtherSite, settled, strip, text, tooNarrow, WEB } from "./support.mjs";
 
 const OUTPUT = fileURLToPath(new URL("./output/", import.meta.url));
 const HYPHEN = "escape-string-regexp";
@@ -85,6 +85,9 @@ const check = (name, work) => it(name, async (t) => {
 });
 
 const cardAddress = async (card) => `card.html#card=${await packCard(card)}`;
+
+/** Wait until the card page has run its card again, and give how that compares. */
+const rerunOf = (page) => page.waitFor("the rerun", () => document.querySelector("#result").dataset.replay);
 
 /** A card made by hand, so a test can put anything on it. */
 const card = (more) => ({ format: "repro-card/1", title: "A card", package: HYPHEN, test: "return 1;", expect: 1, made: "2026-12-27T10:00:00.000Z", runs: 2, limitMs: 2000, answers: { "3.0.0": { value: 1 }, "4.0.0": { value: 2 } }, ...more });
@@ -159,7 +162,7 @@ describe("First Bad Release in a real browser", { concurrency: 3 }, () => {
     assert.equal((await strip(reader))["2.0.0"].colour, "red");
     assert.equal(reader.asked.size, 0, "opening a card runs nothing and asks nobody");
     await reader.click("#rerun");
-    await reader.waitFor("the rerun", () => document.querySelector("#result").dataset.replay);
+    await rerunOf(reader);
     assert.equal(await text(reader, "#rerun-title"), "Confirmed.");
     assert.match(await text(reader, "#rerun-text"), /^All \d+ releases that ran gave the same result as on the card\.$/);
     assert.deepEqual([...reader.asked].sort(), ["cdn.jsdelivr.net", "data.jsdelivr.com"]);
@@ -188,10 +191,39 @@ describe("First Bad Release in a real browser", { concurrency: 3 }, () => {
     await page.waitFor("the card", () => !document.querySelector("#opened").hidden);
     assert.match(await text(page, "#verdict"), /^3\.0\.0 broke it\./);
     await page.click("#rerun");
-    assert.equal(await page.waitFor("the rerun", () => document.querySelector("#result").dataset.replay), "differs");
+    assert.equal(await rerunOf(page), "differs");
     assert.equal(await text(page, "#rerun-title"), "This card does not match what I see.");
     assert.match(await text(page, "#rerun-text"), /^These releases changed sides: 2\.0\.0, 3\.0\.0\./);
     assert.equal(await text(page, "#verdict"), "2.0.0 broke it. 3.0.0 fixed it.");
+  });
+
+  check("a second card opened during a rerun has its own say", async (visit) => {
+    const slow = card({ title: "The first", test: "await new Promise((done) => setTimeout(done, 700)); return 1;", answers: { "4.0.0": { value: 2 } } });
+    const page = await visit(await cardAddress(slow));
+    await page.click("#rerun");
+    await page.waitFor("the first rerun to start", () => /running here$/.test(document.querySelector("#subject").textContent));
+    const second = await cardAddress(card({ title: "The second" }));
+    await page.evaluate((address) => { location.hash = new URL(address, location.href).hash; }, second);
+    await page.waitFor("the second card", () => document.querySelector("#card-title").textContent === "The second");
+    const shown = () => page.evaluate(() => ["#subject", "#verdict", "#rerun-title", "#strip"].map((part) => document.querySelector(part).textContent));
+    const before = await shown();
+    assert.deepEqual(before.slice(0, 3), [`${HYPHEN} · 2 releases · as the card has it`, "4.0.0 broke it. That is the newest release that ran.", "Do not take the card's word for it"]);
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    assert.deepEqual(await shown(), before);
+    await page.click("#rerun");
+    assert.equal(await rerunOf(page), "differs");
+    assert.equal(await text(page, "#card-title"), "The second");
+  });
+
+  check("a rerun can be stopped, and the card's own answers come back", async (visit) => {
+    const page = await visit(await cardAddress(card({ test: "await new Promise((done) => setTimeout(done, 1500)); return 1;" })));
+    await page.click("#rerun");
+    await page.waitFor("the rerun to start", () => /running here$/.test(document.querySelector("#subject").textContent));
+    await page.click("#stop");
+    await page.waitFor("the rerun to stop", () => document.querySelector("#rerun-title").textContent === "Stopped");
+    assert.equal(await text(page, "#verdict"), "4.0.0 broke it. That is the newest release that ran.");
+    assert.deepEqual(Object.keys(await strip(page)), ["3.0.0", "4.0.0"]);
+    assert.equal(await page.evaluate(() => document.querySelector("#rerun").disabled), false);
   });
 
   check("a card from a stranger cannot touch the page or the network", async (visit) => {
@@ -208,7 +240,7 @@ describe("First Bad Release in a real browser", { concurrency: 3 }, () => {
     const page = await visit(await cardAddress(card({ title: markup, test: tries, expect: held, answers: { "5.0.0": { value: markup } } })));
     assert.equal(await text(page, "#card-title"), markup);
     await page.click("#rerun");
-    await page.waitFor("the rerun", () => document.querySelector("#result").dataset.replay);
+    await rerunOf(page);
     assert.equal(await text(page, "#strip-line"), `5.0.0 passes. It gave ${JSON.stringify(held)}.`);
     assert.equal(await page.evaluate(() => document.querySelectorAll("main img").length), 0);
     assert.equal(await page.evaluate(() => document.title), `${markup} · First Bad Release`);
@@ -218,7 +250,7 @@ describe("First Bad Release in a real browser", { concurrency: 3 }, () => {
   check("a link that was cut off and a file that is no card are explained", async (visit) => {
     const whole = await cardAddress(card());
     const page = await visit(whole.slice(0, -40));
-    assert.equal(await text(page, "#opener-message"), "This link does not hold a whole card. It may have been cut off.");
+    assert.equal(await text(page, "#opener-message"), "This link does not hold a whole card. It may have been cut off, or changed on the way.");
     const file = `${OUTPUT}not-a-card.json`;
     await writeFile(file, '{"name":"something else"}');
     await page.chooseFile("#card-file", file);
@@ -240,22 +272,68 @@ describe("First Bad Release in a real browser", { concurrency: 3 }, () => {
     assert.deepEqual(await page.evaluate(() => ["#aftermath", "#card", "#notes"].map((part) => document.querySelector(part).hidden)), [true, true, true]);
   });
 
-  check("mistakes in the form are explained in plain words", async (visit) => {
+  check("mistakes in the form are explained, and the last result stays", async (visit) => {
     const page = await visit("", { expect: [/status of 404.*no-such-package/] });
     const good = { package: HYPHEN, test: "return pkg.default('a');", expect: '"a"' };
-    const tried = async (bug, part) => {
+    const tried = async (bug) => {
       await fillIn(page, bug);
       await page.click("#run");
-      await page.waitFor("the run to end", () => !document.querySelector("#run").disabled);
-      return text(page, part);
+      return refused(page);
     };
-    assert.equal(await tried({ ...good, package: "no-such-package-in-the-world-x1" }, "#verdict-detail"), 'npm has no package called "no-such-package-in-the-world-x1".');
-    assert.equal(await tried({ ...good, package: "not a name" }, "#verdict-detail"), '"not a name" is not an npm package name.');
-    assert.equal(await tried({ ...good, expect: "" }, "#verdict-detail"), "Say what the right answer is.");
-    assert.equal(await tried({ ...good, from: "3.0.0", to: "1.0.0" }, "#verdict-detail"), "3.0.0 comes after 1.0.0. Swap the two versions.");
-    assert.equal(await tried({ ...good, test: "return (;" }, "#verdict"), "The test cannot be read as JavaScript.");
-    assert.equal(await tried({ ...good, test: "return pkg.nothing('a');" }, "#verdict"), "The test asks for an export that is not there.");
-    assert.equal(await tried({ ...good, test: "pkg.default('a');" }, "#verdict"), "The test gives nothing back.");
+    assert.equal(await tried({ ...good, package: "no-such-package-in-the-world-x1" }), 'That did not run. npm has no package called "no-such-package-in-the-world-x1".');
+    assert.equal(await tried({ ...good, package: "not a name" }), 'That did not run. "not a name" is not an npm package name.');
+
+    await page.click('[data-example="hyphen"]');
+    assert.equal(await settled(page), "first-bad");
+    assert.equal(await text(page, "#refusal"), "");
+    const kept = " What you see here is still the last result.";
+    assert.equal(await tried({ ...good, expect: "" }), `That did not run. Say what the right answer is.${kept}`);
+    assert.equal(await tried({ ...good, from: "3.0.0", to: "1.0.0" }), `That did not run. 3.0.0 comes after 1.0.0. Swap the two versions.${kept}`);
+    assert.equal(await text(page, "#verdict"), "2.0.0 broke it. 3.0.0 fixed it.");
+    assert.equal((await strip(page))["2.0.0"].colour, "red");
+    assert.equal(await page.evaluate(() => document.querySelector("#card").hidden), false);
+    assert.deepEqual(await editor(page), { title: "", ...good, from: "3.0.0", to: "1.0.0" }, "and so does what was typed");
+
+    const verdictOn = async (test) => {
+      await fillIn(page, { ...good, test });
+      await page.click("#run");
+      await page.waitFor("the run to end", () => !document.querySelector("#run").disabled);
+      return text(page, "#verdict");
+    };
+    assert.equal(await verdictOn("return (;"), "The test cannot be read as JavaScript.");
+    assert.equal(await verdictOn("return pkg.nothing('a');"), "The test asks for an export that is not there.");
+    assert.equal(await verdictOn("pkg.default('a');"), "The test gives nothing back.");
+  });
+
+  check("what the visitor typed is never lost", async (visit) => {
+    const page = await visit();
+    const mine = { title: "Mine", package: "camelcase", test: "return pkg.default('foo-bar');", expect: '"fooBar"', from: "", to: "6.0.0" };
+    await fillIn(page, mine);
+    // Saving a key loads the page again.
+    await connect(page, model);
+    assert.deepEqual(await editor(page), mine);
+
+    await page.click('[data-example="bytes"]');
+    await settled(page);
+    assert.equal((await editor(page)).package, "pretty-bytes");
+    await page.click("#put-back");
+    assert.deepEqual(await editor(page), mine);
+    assert.equal(await page.evaluate(() => document.activeElement.id), "bug-test");
+    assert.equal(await page.evaluate(() => document.querySelector("#replaced").hidden), true);
+
+    // The bug desk puts its own test in the editor.
+    await ask(page, REPORT);
+    assert.equal((await editor(page)).package, HYPHEN);
+    await page.goto(site.url);
+    assert.equal((await editor(page)).package, HYPHEN);
+    await page.click("#put-back");
+    assert.deepEqual(await editor(page), mine);
+
+    // So does a card whose test the visitor wants to change.
+    await page.goto(new URL(`./#${(await cardAddress(card({ title: "From a card" }))).split("#")[1]}`, site.url).href);
+    await page.waitFor("the card in the editor", () => document.querySelector("#bug-title").value === "From a card");
+    await page.click("#put-back");
+    assert.deepEqual(await editor(page), mine);
   });
 
   check("a package with thousands of releases is narrowed down instead of run in full", async (visit) => {
@@ -355,8 +433,8 @@ describe("First Bad Release in a real browser", { concurrency: 3 }, () => {
   check("without jsDelivr it says so and blames no release", async (visit) => {
     const nothing = await visit("", { web: [], expect: [/ERR_TUNNEL_CONNECTION_FAILED/] });
     await nothing.click('[data-example="hyphen"]');
-    assert.equal(await settled(nothing), "error");
-    assert.equal(await text(nothing, "#verdict-detail"), "Could not reach jsDelivr for the list of releases. Check your connection and try again.");
+    assert.equal(await refused(nothing), "That did not run. Could not reach jsDelivr for the list of releases. Check your connection and try again.");
+    assert.equal(await text(nothing, "#verdict"), "Every release gets a cell here.");
 
     const onlyTheList = await visit("", { web: ["data.jsdelivr.com"], expect: [/ERR_TUNNEL_CONNECTION_FAILED/] });
     await onlyTheList.click('[data-example="hyphen"]');
@@ -381,8 +459,10 @@ describe("First Bad Release in a real browser", { concurrency: 3 }, () => {
     assert.equal((await strip(page))["2.0.0"].colour, "red");
     assert.match(await page.evaluate(() => document.querySelector("#bug-test").value), /escape\('a-b'\)/);
 
-    const link = await page.evaluate(() => document.querySelector("#open-card").href);
-    assert.ok((await ask(page, "Make a card of that result so I can send it to a colleague.")).includes(link));
+    // The answer says where the card is. A model cannot be trusted to copy its long link.
+    const answer = await ask(page, "Make a card of that result so I can send it to a colleague.");
+    assert.match(answer, /^The card is called "An escaped hyphen breaks unicode patterns"\. The card is on the page, under the verdict\./);
+    assert.doesNotMatch(answer, /card=/);
 
     // An issue draft opens only after a yes, and only as far as this stand-in for a new tab.
     await page.evaluate(() => {
@@ -403,6 +483,18 @@ describe("First Bad Release in a real browser", { concurrency: 3 }, () => {
     assert.equal(more.length, 0);
     assert.equal(address.origin + address.pathname, "https://github.com/sindresorhus/escape-string-regexp/issues/new");
     assert.match(address.searchParams.get("body"), /\| 2\.0\.0 \| fails \| `threw SyntaxError/);
+  });
+
+  check("the questions the site suggests work as the first message of a new chat", async (visit) => {
+    const page = await visit();
+    await connect(page, model);
+    const { networks: [{ sample_queries: questions }] } = JSON.parse(await readFile(new URL("../../site/agent-manifest.json", import.meta.url), "utf8"));
+    const answers = [/^2\.0\.0 broke it\. 3\.0\.0 fixed it\./, /^7\.1\.2 broke it\./, /^2\.0\.0 broke it\. 3\.0\.0 fixed it\./, /^7\.1\.2 broke it\.[^]*The card is called "999999 bytes no longer reads 1000 kB"\./, /^I cannot publish or change a package\./];
+    assert.equal(questions.length, answers.length);
+    for (const [index, question] of questions.entries()) {
+      assert.match(await ask(page, question), answers[index], question);
+      await page.click("#ns-newchat");
+    }
   });
 
   check("a partner site is asked only after a yes, and a request it cannot serve is refused", async (visit) => {
