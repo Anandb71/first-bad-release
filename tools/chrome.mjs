@@ -187,12 +187,15 @@ export class Page {
 
   /** Click with a real mouse event, where a person would. */
   async click(selector) {
-    const spot = await this.waitFor(`${selector} to be clickable`, (query) => {
+    const spot = await this.waitFor(`${selector} to be clickable`, async (query) => {
       const element = document.querySelector(query);
       if (!element || element.disabled) return null;
       element.scrollIntoView({ block: "center", behavior: "instant" });
+      const before = element.getBoundingClientRect();
+      await new Promise((resolve) => setTimeout(resolve, 40));
       const box = element.getBoundingClientRect();
-      if (!box.width || !box.height) return null;
+      // Nobody hits a button that is still moving, because the page scrolls or grows.
+      if (!box.width || !box.height || box.x !== before.x || box.y !== before.y) return null;
       const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
       const top = document.elementFromPoint(x, y);
       return top && (element.contains(top) || top.contains(element)) ? { x, y } : null;
