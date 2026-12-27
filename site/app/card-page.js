@@ -13,7 +13,7 @@ const strip = new ReleaseStrip(byId("strip"), byId("strip-line"));
 let stop = null;
 let opened = null;
 
-const rerunText = (runs) => `Your browser downloads every release from jsDelivr and runs the test ${runs === 1 ? "once" : "twice"} on each. It takes a few seconds, and nothing gets installed.`;
+const HOW_IT_RUNS = "Your browser downloads every release from jsDelivr and runs the test on each, at least twice. It takes a few seconds, and nothing gets installed.";
 
 async function show(input) {
   byId("opener-message").textContent = "";
@@ -34,8 +34,9 @@ async function show(input) {
   byId("card-test").textContent = card.test;
   byId("card-expect").textContent = formatValue(card.expect);
   byId("subject").textContent = `${card.package} · ${results.length} releases · as the card has it`;
+  delete byId("result").dataset.replay;
   showVerdict(results, verdict);
-  sayRerun("Do not take the card's word for it", rerunText(2));
+  sayRerun("Do not take the card's word for it", HOW_IT_RUNS);
   byId("rerun").textContent = "Run it in my browser";
   byId("copy-link").hidden = !link;
   byId("copy-link").onclick = (event) => copyFrom(event.currentTarget, link);
