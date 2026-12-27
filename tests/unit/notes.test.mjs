@@ -82,16 +82,22 @@ test("turns markdown into plain text", () => {
 
 test("no notes can make the page hang", () => {
   const hostile = ["[", "![", "[](", "<a", "<a ", "<!--", "**", "**a", "__a**", "#", "# ", "- ", "-", "=", " ", "\t", " a", " \n", " 0a", "(", "0a1b2c3 ", "https://github.com/", "https://github.com/a/b/compare/", "a@", "1.0.4 ", "\n#", "\n"];
-  const started = performance.now();
+  // The fastest of three tries, so a busy computer does not fail the test.
+  const timed = (work) => Math.min(...[1, 2, 3].map(() => {
+    const started = performance.now();
+    work();
+    return performance.now() - started;
+  }));
   for (const piece of hostile) {
     for (const [before, after] of [["", ""], ["x", "y"], ["# ", " 1.0.4"], ["# 1.0.4\n", "\n# 1.0.3"]]) {
-      const text = `${before}${piece.repeat(Math.ceil(200000 / piece.length))}${after}`;
-      plainText(text);
-      plainText(sectionFor("1.0.4", text, "thing"));
+      // One text that is read to its end, and one that is much too long.
+      for (const length of [19000, 200000]) {
+        const text = `${before}${piece.repeat(Math.ceil(length / piece.length))}${after}`;
+        const took = timed(() => [plainText(text), plainText(sectionFor("1.0.4", text, "thing"))]);
+        assert.ok(took < 40, `${Math.round(took)} ms for ${JSON.stringify(before + piece)} and so on`);
+      }
     }
   }
-  const each = (performance.now() - started) / hostile.length / 4;
-  assert.ok(each < 100, `${Math.round(each)} ms for one text`);
 });
 
 test("finds the repository however package.json writes it", () => {
