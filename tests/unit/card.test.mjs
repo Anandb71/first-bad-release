@@ -85,6 +85,7 @@ test("a card from a stranger is checked in every part", () => {
     [{ ...good, test: 42 }, /no test/],
     [{ ...good, test: "x".repeat(8001) }, /test on this card is too long/],
     [{ ...good, expect: undefined }, /what the right answer is/],
+    [{ ...good, expect: "x".repeat(4001) }, /right answer on this card is too long/],
     [{ ...good, answers: {} }, /no answers/],
     [{ ...good, answers: { latest: { value: 1 } } }, /not a version/],
     [{ ...good, answers: { "1.0.0": { value: true }, "1.0.1": "fine" } }, /cannot read what this card says about 1\.0\.1/],
@@ -108,6 +109,21 @@ test("a link that was cut off, or that unpacks into something huge, is refused",
   await assert.rejects(unpackCard(bomb), /too large/);
 });
 
+test("a link with a wrong letter in it is refused, and never opens as another card", async () => {
+  const made = card();
+  const packed = await packCard(made);
+  let refused = 0;
+  for (let at = 0; at < packed.length; at += 1) {
+    const wrong = `${packed.slice(0, at)}${packed[at] === "A" ? "B" : "A"}${packed.slice(at + 1)}`;
+    // The last letter can carry bits that mean nothing. Then it is still the same card.
+    await unpackCard(wrong).then((read) => assert.deepEqual(read.card, made), (error) => {
+      assert.match(error.message, /changed on the way/);
+      refused += 1;
+    });
+  }
+  assert.ok(refused >= packed.length - 1, `${refused} of ${packed.length} refused`);
+});
+
 test("a card too long for a link says so with null", async () => {
   // Random text does not compress, so this one cannot fit.
   const noise = Array.from({ length: LONGEST_LINK }, () => String.fromCharCode(33 + Math.floor(Math.random() * 90))).join("");
@@ -124,6 +140,43 @@ test("a rerun that changes sides differs from the card", () => {
   const again = compareWithCard(sweep({ "1.0.5": pass, "2.0.0": fail, "3.0.0": pass }), sweep({ "1.0.5": pass, "2.0.0": pass, "3.0.0": pass }).results);
   assert.equal(again.status, "differs");
   assert.deepEqual(again.differ, [{ version: "2.0.0", before: "fail", now: "pass" }]);
+});
+
+test("a rerun that names another release does not confirm the card, even when no release changed sides", () => {
+  const slow = { kind: "not-loaded", message: "It did not load within 15 seconds." };
+  const wrong = { kind: "value", value: false };
+  // 2.0.0 did not load for the maker of the card. Here it does, and it is the one that broke it.
+  const honest = compareWithCard(sweep({ "1.0.0": pass, "2.0.0": slow, "3.0.0": wrong }), sweep({ "1.0.0": pass, "2.0.0": wrong, "3.0.0": wrong }).results);
+  assert.deepEqual([honest.status, honest.differ, honest.now.firstBad], ["differs", [], "2.0.0"]);
+  // This card leaves 2.0.0 out.
+  const sly = compareWithCard(sweep({ "1.0.0": pass, "3.0.0": wrong }), sweep({ "1.0.0": pass, "2.0.0": wrong, "3.0.0": wrong }).results);
+  assert.deepEqual([sly.status, sly.added], ["differs", [{ version: "2.0.0", state: "fail" }]]);
+  // What came out later is news, and no reason to doubt the card.
+  const later = compareWithCard(sweep({ "1.0.0": pass, "2.0.0": wrong }), sweep({ "1.0.0": pass, "2.0.0": wrong, "3.0.0": pass }).results);
+  assert.deepEqual([later.status, later.added], ["confirmed", [{ version: "3.0.0", state: "pass" }]]);
+});
+
+test("a rerun without a verdict of its own proves nothing", () => {
+  const wrong = { kind: "value", value: false };
+  const gone = { kind: "not-loaded", message: "gone" };
+  const before = sweep({ "1.0.0": pass, "2.0.0": pass, "3.0.0": wrong });
+  const flaky = [settle("1.0.0", [pass, wrong], true), ...before.results.slice(1)];
+  assert.equal(compareWithCard(before, flaky).status, "inconclusive");
+  const everywhere = sweep({ "1.0.0": wrong, "2.0.0": wrong, "3.0.0": wrong });
+  assert.equal(compareWithCard(everywhere, sweep({ "1.0.0": gone, "2.0.0": gone, "3.0.0": wrong }).results).status, "inconclusive");
+  assert.equal(compareWithCard(everywhere, everywhere.results).status, "confirmed");
+  const nothing = sweep({ "1.0.0": gone, "2.0.0": gone });
+  assert.equal(compareWithCard(nothing, nothing.results).status, "inconclusive");
+});
+
+test("a run that only one of the two computers stopped is no difference", () => {
+  const stopped = { kind: "timeout", ms: 2000 };
+  const before = sweep({ "1.0.0": pass, "1.0.1": pass, "2.0.0": stopped, "3.0.0": stopped });
+  assert.equal(compareWithCard(before, before.results).status, "confirmed");
+  const faster = compareWithCard(before, sweep({ "1.0.0": pass, "1.0.1": pass, "2.0.0": pass, "3.0.0": stopped }).results);
+  assert.deepEqual([faster.status, faster.differ, faster.unsure], ["inconclusive", [], [{ version: "2.0.0", before: "fail", now: "pass" }]]);
+  const slower = compareWithCard(before, sweep({ "1.0.0": stopped, "1.0.1": pass, "2.0.0": stopped, "3.0.0": stopped }).results);
+  assert.deepEqual([slower.status, slower.unsure.length], ["confirmed", 1]);
 });
 
 test("a rerun that could not load a release the verdict rests on proves nothing", () => {

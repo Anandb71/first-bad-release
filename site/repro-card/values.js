@@ -4,6 +4,9 @@
 // marker object with one "$" key, such as {"$undefined": true} or {"$number": "NaN"}
 // (see toData in harness.js). This file compares, prints and parses that data.
 
+/** A longer answer than this, as JSON, never leaves the sandbox. harness.js has the same limit. */
+export const LONGEST_ANSWER = 4000;
+
 const WORDS = new Map([
   ["undefined", { $undefined: true }],
   ["NaN", { $number: "NaN" }],

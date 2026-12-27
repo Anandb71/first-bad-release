@@ -175,6 +175,7 @@ function walk(results) {
   let good = null;
   let open = null;
   let oldestBad = null;
+  let lastBad = null;
   let firstFix = null;
   let unsure = [];
   for (const { version, state } of results) {
@@ -184,7 +185,7 @@ function walk(results) {
     }
     if (state === "pass") {
       if (open) Object.assign(open, { fixedIn: version, unsureFix: unsure });
-      else if (!good && oldestBad) firstFix = { fixedIn: version, unsureFix: unsure };
+      else if (!good && oldestBad) firstFix = { lastBad, fixedIn: version, unsureFix: unsure };
       open = null;
       good = version;
     } else if (open) {
@@ -194,6 +195,7 @@ function walk(results) {
       breaks.push(open);
     } else {
       oldestBad ??= version;
+      lastBad = version;
     }
     unsure = [];
   }

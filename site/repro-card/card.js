@@ -8,12 +8,14 @@
 
 import { checkPackageName, compareVersions, parseVersion } from "./releases.js";
 import { LONGEST_TEST } from "./runner.js";
+import { LONGEST_ANSWER } from "./values.js";
 import { judge, notRun, settle } from "./verdict.js";
 
 export const FORMAT = "repro-card/1";
 export const LONGEST_LINK = 8000;
 const LARGEST_CARD = 1_000_000;
 const MOST_RELEASES = 3000;
+const NOT_WHOLE = "This link does not hold a whole card. It may have been cut off, or changed on the way.";
 
 /** The verdicts that are worth passing on. The others have not shown a bug yet. */
 const WORTH_A_CARD = new Set(["first-bad", "only-fixed", "every-release"]);
@@ -61,7 +63,7 @@ function outcomeOf(answer, version) {
     if ("value" in answer) return { kind: "value", value: answer.value };
     if (typeof answer.threw === "string") return { kind: "threw", name: answer.threw, message: String(answer.message ?? answer.threw).slice(0, 400) };
     if (Number.isFinite(answer.timeoutMs)) return { kind: "timeout", ms: answer.timeoutMs };
-    if (Array.isArray(answer.missing)) return { kind: "missing", names: answer.missing.map(String).slice(0, 20) };
+    if (Array.isArray(answer.missing)) return { kind: "missing", names: answer.missing.slice(0, 20).map((name) => String(name).slice(0, 60)) };
     if (typeof answer.needs === "string") return { kind: "needs", name: answer.needs.slice(0, 60) };
     if (typeof answer.notLoaded === "string") return { kind: "not-loaded", message: answer.notLoaded.slice(0, 400) };
   }
@@ -98,6 +100,7 @@ export function readCard(input) {
     answers: {},
   };
   if (clean.expect === undefined) throw new Error("This card does not say what the right answer is.");
+  if (JSON.stringify(clean.expect).length > LONGEST_ANSWER) throw new Error("The right answer on this card is too long.");
   if (!card.answers || typeof card.answers !== "object" || Array.isArray(card.answers)) throw new Error("This card has no answers from any release.");
   const versions = Object.keys(card.answers);
   if (!versions.length) throw new Error("This card has no answers from any release.");
@@ -117,24 +120,27 @@ export const writeCard = (card) => `${JSON.stringify(card, null, 2)}\n`;
 
 export const cardFileName = (card) => `${card.package.replace(/^@/, "").replaceAll("/", "-")}.repro-card.json`;
 
-/** Pack a card into the text that follows #card= in a link. */
+/**
+ * Pack a card into the text that follows #card= in a link. The format ends with a checksum,
+ * so a link with a wrong letter in it is refused and never opens as some other card.
+ */
 export async function packCard(card) {
-  const bytes = await throughStream(new TextEncoder().encode(JSON.stringify(card)), new CompressionStream("deflate-raw"), Infinity);
+  const bytes = await throughStream(new TextEncoder().encode(JSON.stringify(card)), new CompressionStream("deflate"), Infinity);
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 }
 
 export async function unpackCard(packed) {
-  if (!/^[\w-]+$/.test(packed)) throw new Error("This link does not hold a whole card. It may have been cut off.");
+  if (!/^[\w-]+$/.test(packed)) throw new Error(NOT_WHOLE);
   let json;
   try {
     const binary = atob(packed.replaceAll("-", "+").replaceAll("_", "/"));
     const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-    json = new TextDecoder("utf-8", { fatal: true }).decode(await throughStream(bytes, new DecompressionStream("deflate-raw"), LARGEST_CARD));
+    json = new TextDecoder("utf-8", { fatal: true }).decode(await throughStream(bytes, new DecompressionStream("deflate"), LARGEST_CARD));
   } catch (error) {
     if (error.message === "too large") throw new Error("This card is too large.");
-    throw new Error("This link does not hold a whole card. It may have been cut off.");
+    throw new Error(NOT_WHOLE);
   }
   return readCard(json);
 }
@@ -172,39 +178,56 @@ async function throughStream(bytes, stream, limit) {
   return all;
 }
 
+/** What a verdict names. The rest of it is detail. */
+const blame = ({ status, breaks, fixedIn }) => JSON.stringify([status, fixedIn, breaks.map((one) => [one.firstBad, one.fixedIn])]);
+
+/** The releases a verdict rests on: the ones on both sides of every change it speaks of. */
+function restsOn({ status, breaks, oldestBad, firstFix }, results) {
+  if (status === "every-release") return new Set(results.map((result) => result.version));
+  const sides = [oldestBad, firstFix?.lastBad, firstFix?.fixedIn, ...breaks.flatMap((one) => [one.lastGood, one.firstBad, one.lastBad, one.fixedIn])];
+  return new Set(sides.filter(Boolean));
+}
+
 /**
  * Compare a fresh sweep with what a card says, release by release.
  *
  * Only pass and fail are compared. The exact error text differs between browsers, so it
- * does not count.
+ * does not count. How long a test takes differs between computers, so a run that was stopped
+ * on one side only does not count either.
  *
  * status is one of:
- *   confirmed     no release changed sides, and the ones the verdict rests on ran again
- *   differs       at least one release passed before and fails now, or the other way around
- *   inconclusive  nothing changed sides, but a release the verdict rests on could not be compared
+ *   confirmed     no release changed sides, and the rerun names the same releases as the card
+ *   differs       a release changed sides, or the rerun names other releases
+ *   inconclusive  a release the card's verdict rests on could not be compared, or the rerun
+ *                 came to no verdict
  *
- * added holds the releases that came out after the card was made.
+ * added holds the releases that are not on the card, and now the verdict of the rerun without
+ * the ones that came out after the card. Those cannot make a card wrong.
  */
 export function compareWithCard({ results: old, verdict }, fresh) {
-  const now = new Map(fresh.map((result) => [result.version, result.state]));
+  const again = new Map(fresh.map((result) => [result.version, result]));
   const known = new Set(old.map((result) => result.version));
-  const decided = (state) => state === "pass" || state === "fail";
   const compared = { agree: [], differ: [], unsure: [] };
-  for (const { version, state } of old) {
-    const next = now.get(version) ?? "gone";
+  for (const { version, state, outcome } of old) {
     if (state === "not-run") continue;
-    if (!decided(state) && state === next) continue;
-    const place = !decided(state) || !decided(next) ? "unsure" : state === next ? "agree" : "differ";
-    compared[place].push({ version, before: state, now: next });
+    const next = again.get(version) ?? { state: "gone" };
+    const decided = [state, next.state].every((one) => one === "pass" || one === "fail");
+    if (!decided && state === next.state) continue;
+    const stopped = state !== next.state && [outcome, next.outcome].some((one) => one?.kind === "timeout");
+    const place = !decided || stopped ? "unsure" : state === next.state ? "agree" : "differ";
+    compared[place].push({ version, before: state, now: next.state });
   }
   const { agree, differ, unsure } = compared;
-  const restsOn = new Set([verdict.oldestBad, verdict.fixedIn, ...verdict.breaks.flatMap((one) => [one.lastGood, one.firstBad, one.fixedIn])]);
-  const shaken = !agree.length || unsure.some(({ version }) => restsOn.has(version));
+  const now = judge(fresh.filter(({ version }) => compareVersions(version, old.at(-1).version) <= 0));
+  const sides = restsOn(verdict, old);
+  const same = blame(now) === blame(verdict);
+  const open = !agree.length || unsure.some(({ version }) => sides.has(version)) || (!same && ["flaky", "nothing-ran", "broken-test"].includes(now.status));
   return {
-    status: differ.length ? "differs" : shaken ? "inconclusive" : "confirmed",
+    status: differ.length ? "differs" : open ? "inconclusive" : same ? "confirmed" : "differs",
     agree: agree.length,
     differ,
     unsure,
-    added: fresh.filter((result) => !known.has(result.version)).map(({ version, state }) => ({ version, state })),
+    added: fresh.filter((result) => !known.has(result.version) && result.state !== "not-run").map(({ version, state }) => ({ version, state })),
+    now,
   };
 }
