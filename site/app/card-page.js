@@ -13,29 +13,36 @@ const strip = new ReleaseStrip(byId("strip"), byId("strip-line"));
 let stop = null;
 let opened = null;
 
-const HOW_IT_RUNS = "Your browser downloads every release from jsDelivr and runs the test on each, at least twice. It takes a few seconds, and nothing gets installed.";
+const HOW_IT_RUNS = "Your browser downloads every release from jsDelivr and runs the test twice on each. That usually takes a few seconds, and nothing gets installed.";
+
+/** Counts the cards that were asked for, so a slow one cannot open over a later one. */
+let asked = 0;
 
 async function show(input) {
+  asked += 1;
+  const turn = asked;
   byId("opener-message").textContent = "";
-  let read;
   try {
-    read = await openCard(input);
+    const read = await openCard(input);
+    const link = await cardLink(read.card, CARD_PAGE);
+    if (turn === asked) display(read, link);
   } catch (error) {
-    showOpener(error.message);
-    return;
+    if (turn === asked) showOpener(error.message);
   }
+}
+
+function display(read, link) {
   stop?.abort();
   opened = read;
   const { card, results, verdict } = read;
-  const link = await cardLink(card, CARD_PAGE);
   document.title = `${card.title} · First Bad Release`;
   byId("card-made").textContent = card.made ? `Repro card, made on ${new Date(card.made).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}` : "Repro card";
   byId("card-title").textContent = card.title;
   byId("card-test").textContent = card.test;
   byId("card-expect").textContent = formatValue(card.expect);
-  byId("subject").textContent = `${card.package} · ${results.length} releases · as the card has it`;
+  byId("card-limit").textContent = card.limitMs === 1000 ? "1 second" : `${card.limitMs / 1000} seconds`;
   delete byId("result").dataset.replay;
-  showVerdict(results, verdict);
+  showWhatTheCardSays();
   sayRerun("Do not take the card's word for it", HOW_IT_RUNS);
   byId("rerun").textContent = "Run it in my browser";
   byId("copy-link").hidden = !link;
@@ -50,6 +57,7 @@ async function show(input) {
 }
 
 function showOpener(message = "") {
+  asked += 1;
   stop?.abort();
   opened = null;
   document.title = "Repro card · First Bad Release";
@@ -67,13 +75,19 @@ function showVerdict(results, verdict) {
   strip.finish(results, verdict);
 }
 
+function showWhatTheCardSays() {
+  const { card, results, verdict } = opened;
+  byId("subject").textContent = `${card.package} · ${results.length} releases · as the card has it`;
+  showVerdict(results, verdict);
+}
+
 function sayRerun(headline, detail) {
   byId("rerun-title").textContent = headline;
   byId("rerun-text").textContent = detail;
 }
 
 async function rerun() {
-  const { card, results, verdict } = opened;
+  const { card } = opened;
   stop = new AbortController();
   const { signal } = stop;
   const done = new Set();
@@ -81,22 +95,26 @@ async function rerun() {
   byId("rerun").disabled = true;
   byId("stop").hidden = false;
   byId("result").setAttribute("aria-busy", "true");
+  delete byId("result").dataset.replay;
+  sayRerun("Running it here", "Looking up the releases.");
   try {
     const replay = await bench.replay(writeCard(card), {
       signal,
       onStart: ({ versions }) => {
+        if (signal.aborted) return;
         total = versions.length;
         strip.show(versions);
         byId("subject").textContent = `${card.package} · ${total} releases · running here`;
-        sayRerun("Running it here", `0 of ${total} releases.`);
+        byId("rerun-text").textContent = `0 of ${total} releases.`;
       },
       onResult: (result) => {
+        if (signal.aborted) return;
         done.add(result.version);
         strip.mark(result);
         byId("rerun-text").textContent = `${done.size} of ${total} releases.`;
       },
     });
-    if (signal.aborted) return;
+    signal.throwIfAborted();
     const { headline, detail } = tellReplay(replay);
     byId("result").dataset.replay = replay.comparison.status;
     byId("subject").textContent = `${card.package} · ${replay.after.results.length} releases · as run in this browser`;
@@ -105,10 +123,10 @@ async function rerun() {
     byId("rerun").textContent = "Run it again";
   } catch (error) {
     // Another card may have been opened in the meantime. It has its own say.
-    if (opened?.card !== card) return;
-    byId("subject").textContent = `${card.package} · ${results.length} releases · as the card has it`;
-    showVerdict(results, verdict);
-    sayRerun(signal.aborted ? "Stopped" : "It did not run", signal.aborted ? "You see what the card says again." : error.message);
+    if (opened?.card === card) {
+      showWhatTheCardSays();
+      sayRerun(signal.aborted ? "Stopped" : "It did not run", signal.aborted ? "You see what the card says again." : error.message);
+    }
   } finally {
     byId("rerun").disabled = false;
     byId("stop").hidden = true;
