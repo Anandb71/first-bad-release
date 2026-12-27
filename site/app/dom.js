@@ -36,6 +36,3 @@ export function download(name, text) {
   el("a", { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
-
-/** Whether an address opens on this computer only. */
-export const isLocalAddress = (address) => /^(?:localhost|127\.|\[::1\]$)/.test(new URL(address).hostname) || new URL(address).protocol === "file:";

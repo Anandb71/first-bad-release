@@ -92,6 +92,8 @@ h1 { font: 700 clamp(30px, 4.4vw, 54px)/1.08 var(--mono); letter-spacing: -0.055
 .band :focus-visible { outline-color: #fff; }
 .subject { color: var(--band-soft); font-size: 16px; overflow-wrap: anywhere; }
 .verdict { margin-top: 6px; font: 650 clamp(21px, 3.1vw, 38px)/1.2 var(--mono); letter-spacing: -0.055em; }
+.refusal { margin-bottom: 20px; padding: 10px 14px; border-left: 6px solid var(--fail); background: var(--band-raised); overflow-wrap: anywhere; }
+.refusal:empty { display: none; }
 .verdict-detail { max-width: 78ch; margin-top: 12px; color: var(--band-soft); overflow-wrap: anywhere; }
 
 .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(78px, 1fr)); gap: 0 3px; margin-top: 26px; padding: 0; list-style: none; }
@@ -165,6 +167,8 @@ textarea { display: block; min-height: 130px; resize: vertical; }
 #bug-range summary { width: fit-content; color: var(--blue); font-size: 16px; font-weight: 600; cursor: pointer; }
 .range { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 10px; }
 #bug-form .buttons { margin-top: 22px; }
+.replaced { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 8px; font-size: 15px; }
+.replaced[hidden] { display: none; }
 .form-message { margin-top: 12px; color: var(--red-ink); }
 .form-message:empty { display: none; }
 

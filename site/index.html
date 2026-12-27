@@ -51,6 +51,7 @@
 
       <section id="result" class="band" aria-labelledby="verdict" data-status="idle">
         <div class="wrap">
+          <p id="refusal" class="refusal" role="alert"></p>
           <p id="subject" class="subject">No package yet</p>
           <h2 id="verdict" class="verdict" aria-live="polite">Every release gets a cell here.</h2>
           <p id="verdict-detail" class="verdict-detail">Green when the test passes, red and out of line when it fails. Pick an example, describe a bug, or write a test below.</p>
@@ -83,7 +84,7 @@
         <section id="assistant" class="assistant panel" aria-labelledby="assistant-heading">
           <h2 id="assistant-heading">Describe it to the bug desk</h2>
           <p>Say which package it is, what you did, what came out and what should have. The bug desk writes the test, runs it on this page and reads the release notes for you.</p>
-          <p class="hint">It needs your own key for a model provider. Your messages, the test and its results go to that provider. The packages run only in your browser.</p>
+          <p class="hint">It needs your own key for a model provider. Your messages, the test and its results go to that provider. The packages run only in your browser. Saving a key loads the page again, and your test stays in the editor.</p>
           <p id="assistant-status" class="hint" role="status">Connecting the bug desk. If this message stays, it could not load, and the rest of the page still works.</p>
           <div id="agent-app">
             <div data-ns-slot="header"></div>
@@ -95,6 +96,7 @@
 
         <section id="editor" class="panel" aria-labelledby="editor-heading">
           <h2 id="editor-heading">Or write the test yourself</h2>
+          <p id="replaced" class="replaced" hidden>This took the place of what you had typed. <button type="button" id="put-back">Put mine back</button></p>
           <form id="bug-form" novalidate>
             <label for="bug-title">The bug in one line</label>
             <input id="bug-title" name="title" maxlength="200" autocomplete="off">
@@ -103,12 +105,12 @@
             <input id="bug-package" name="package" class="code" maxlength="214" autocomplete="off" autocapitalize="none" spellcheck="false" required>
 
             <label for="bug-test">Test</label>
-            <p id="bug-test-help" class="hint">The body of an async function. <code>pkg</code> is the package. Return a value.</p>
+            <p id="bug-test-help" class="hint">The body of an async function. <code>pkg.default</code> is the default export and <code>pkg.name</code> a named one. Return a value.</p>
             <textarea id="bug-test" name="test" class="code" rows="6" maxlength="8000" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="bug-test-help" required></textarea>
 
             <label for="bug-expect">Right answer</label>
             <p id="bug-expect-help" class="hint">As JSON, such as <code>true</code>, <code>42</code> or <code>"1 MB"</code>.</p>
-            <input id="bug-expect" name="expect" class="code" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="bug-expect-help" required>
+            <input id="bug-expect" name="expect" class="code" maxlength="4000" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="bug-expect-help" required>
 
             <details id="bug-range">
               <summary>Only some releases</summary>
@@ -137,14 +139,16 @@
           </div>
           <div>
             <h3>Where the package runs</h3>
-            <p>Each run gets a new worker inside a sandboxed frame. The package cannot see this page, its storage or your key. It cannot reach the network, except to import npm packages from jsDelivr. A test that takes longer than two seconds is stopped.</p>
+            <p>Each run gets a new worker inside a sandboxed frame. The package cannot see this page, its storage or your key. It cannot reach the network, except to import npm packages from jsDelivr. A test is stopped after two seconds. A card from someone else may give it up to ten.</p>
+            <p>Opening an issue is the one thing that always waits for your yes. You see the whole text first, and nothing is filed until you press the button on GitHub.</p>
           </div>
           <div>
             <h3>What it cannot do</h3>
             <ul>
-              <li>Packages that need Node or a web page do not run here. Their releases are marked as could not run.</li>
+              <li>Packages that need Node or a web page do not run here. Their releases are marked as could not run. A package that only behaves differently without a page can still look broken.</li>
               <li>It uses the browser builds that jsDelivr makes, with the dependency versions jsDelivr picked. What you install may differ.</li>
               <li>Releases go by version number, not by date. Prereleases are left out.</li>
+              <li>Above 150 releases it runs a spread of them and closes in on each change. A bug that came and went in between stays hidden.</li>
               <li>A red cell means the answer changed. Whether that is a bug is for people to say.</li>
             </ul>
           </div>
