@@ -12,6 +12,23 @@ const WORDS = new Map([
 ]);
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const isText = (value) => typeof value === "string";
+const isPair = (value) => Array.isArray(value) && value.length === 2;
+
+/** What each marker holds. Anything else with such a key is data, like {"$set": {"a": 1}}. */
+const MARKERS = {
+  $undefined: (held) => held === true,
+  $circular: (held) => held === true,
+  $number: (held) => ["NaN", "Infinity", "-Infinity"].includes(held),
+  $bigint: isText,
+  $date: isText,
+  $regexp: isText,
+  $symbol: isText,
+  $function: isText,
+  $error: isText,
+  $set: Array.isArray,
+  $map: (held) => Array.isArray(held) && held.every(isPair),
+};
 
 /** One text for equal data, whatever order the keys came in. */
 export function canonical(value) {
@@ -24,14 +41,14 @@ export function canonical(value) {
 
 export const sameValue = (left, right) => canonical(left) === canonical(right);
 
-export const isUndefined = (value) => isObject(value) && value.$undefined === true;
-
 /** The marker of a value JSON cannot hold, or null. */
 function markerOf(value) {
   if (!isObject(value)) return null;
-  const keys = Object.keys(value);
-  return keys.length === 1 && keys[0].startsWith("$") ? keys[0] : null;
+  const [key, ...more] = Object.keys(value);
+  return !more.length && Object.hasOwn(MARKERS, key) && MARKERS[key](value[key]) ? key : null;
 }
+
+export const isUndefined = (value) => markerOf(value) === "$undefined";
 
 /** Print a value the way a developer would write it. */
 export function formatValue(value) {
