@@ -17,7 +17,7 @@
         "Run the example on the page and tell me which release broke it.",
         "pretty-bytes used to give 1000 kB for 999999 bytes and now gives 1 MB. Which release changed that, and was it on purpose?",
         "After an upgrade, escape-string-regexp makes an invalid regex when the text has a hyphen and I use the u flag. Find the bad release.",
-        "Make a card of that result so I can send it to a colleague.",
+        "Run the pretty-bytes example and make a card of the result for a colleague.",
         "Publish a fixed version of pretty-bytes to npm for me."
       ]
     }

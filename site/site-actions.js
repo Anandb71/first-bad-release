@@ -2,8 +2,9 @@
 // and lists the names. The rules live in app/lab.js and app/bench.js, which the page's own
 // buttons use too.
 
-import { inRanges, reportSweep } from "./app/bench.js";
-import { lab } from "./app/lab.js";
+import { rangesForAgent, reportSweep } from "./app/bench.js";
+import { lab, whereIsCard } from "./app/lab.js";
+import { reviewIssue } from "./app/review.js";
 import { answering, BUG, sharedReads, SWEEP } from "./app/shared-actions.js";
 
 /** How long an agent waits for a sweep. A message has 90 seconds in all. */
@@ -20,15 +21,29 @@ const TITLE = { ...BUG.title, minLength: 1 };
 const inputs = (properties, required = Object.keys(properties)) => ({ type: "object", additionalProperties: false, required, properties });
 
 /** Refuse when the agent and the page are not talking about the same package. */
-export function samePackage(name) {
+function samePackage(name) {
   const swept = lab.sweep?.bug.package;
   if (!swept) throw new Error("Nothing was swept yet. Sweep the releases first.");
   if (name.trim() !== swept) throw new Error(`The last sweep on the page is about ${swept}, not ${name.trim().slice(0, 60)}. Sweep that package first.`);
 }
 
+/** The issue draft the visitor said yes to. Only that one opens, whatever the page shows by then. */
+let approved = null;
+
+/**
+ * Show the visitor the draft that open_issue is about to open. site.js calls this before the
+ * action runs. It throws the reason when there is nothing to show.
+ */
+export async function askAboutIssue({ package: name, title }) {
+  samePackage(name);
+  const draft = lab.draftIssue({ title });
+  approved = await reviewIssue(draft) ? draft : null;
+  return Boolean(approved);
+}
+
 const getLab = {
   name: "get_lab",
-  description: "See what is on the page now: the bug in the editor (package, test, expect, title), the last sweep with its verdict, and links to partner sites. Call it when the visitor speaks of the page, the example or the last result, since they can change all of it by hand.",
+  description: "See what is on the page now: the bug in the editor (package, test, expect, title), the last sweep with its verdict, the examples with their tests, and links to partner sites. Call it when the visitor speaks of the page, an example or the last result, since they can change all of it by hand.",
   effect: "read",
   inputSchema: inputs({}),
   execute: () => ({ ok: true, ...lab.describe(), partners: PARTNERS }),
@@ -37,30 +52,32 @@ const getLab = {
 const sweepReleases = {
   ...SWEEP,
   description: `${SWEEP.description} It also puts the test in the page's editor, and the visitor watches each release turn green or red.`,
-  // It only changes what the page shows, and the visitor can change that back.
+  // It only changes what the page shows. What the visitor had typed can be put back.
   effect: "write",
   execute: answering(async (bug) => {
     const sweeping = lab.run(bug);
     let timer;
     const patience = new Promise((resolve) => { timer = setTimeout(resolve, PATIENCE); });
     const sweep = await Promise.race([sweeping, patience]).finally(() => clearTimeout(timer));
-    if (sweep) return { ...reportSweep(sweep), cardReady: Boolean(sweep.card) };
-    // Still running. It goes on in front of the visitor, and a failure shows there.
+    if (sweep) return { ...reportSweep(sweep), ...(sweep.card ? { card: whereIsCard(sweep) } : {}) };
+    // It goes on in front of the visitor, and a failure shows there.
     sweeping.catch(() => {});
-    const { done, versions } = lab.sweep;
-    return { stillRunning: true, soFar: inRanges(versions.filter((version) => done.has(version)).map((version) => done.get(version))).slice(0, 40), note: `${done.size} of ${versions.length} releases are done. The page shows the rest as they finish. Read the verdict later with get_lab.` };
+    const { starting, sweep: running } = lab;
+    if (starting) return { stillRunning: true, note: "The list of releases has not arrived yet. The page goes on waiting for it." };
+    const { done, versions } = running;
+    return { stillRunning: true, ...rangesForAgent(versions.flatMap((version) => done.get(version) ?? [])), note: `${done.size} of ${versions.length} releases are done, and there is no verdict yet. The page shows the rest as they finish. website_get_lab gives the verdict later.` };
   }),
 };
 
 const saveCard = {
   name: "save_card",
-  description: "Give the repro card of the last sweep a title, and get its link. The card holds the test, the right answer and every result, and anyone who opens it can run it again. Call it when the visitor wants to share or keep the result.",
+  description: "Give the repro card of the last sweep a title. The card holds the test, the right answer and every result, and anyone who opens it can run it again. Call it when the visitor wants to share or keep the result, and tell them where the card is.",
   effect: "write",
   inputSchema: inputs({ package: BUG.package, title: TITLE }),
   execute: answering(async ({ package: name, title }) => {
     samePackage(name);
-    const { card, link } = await lab.saveCard({ title });
-    return { title: card.title, link, ...(link ? {} : { note: "The card is too long for a link. The visitor can download it on the page." }) };
+    const sweep = await lab.saveCard({ title });
+    return { title: sweep.card.title, note: whereIsCard(sweep) };
   }),
 };
 
@@ -70,10 +87,15 @@ const openIssue = {
   effect: "irreversible",
   inputSchema: inputs({ package: BUG.package, title: { ...TITLE, description: "The issue's title, in one line." } }),
   // Whatever goes wrong here goes wrong before a tab opens, so a failure is a plain "no".
-  execute: answering(async ({ package: name, title }) => {
-    samePackage(name);
-    const { repository } = lab.openIssue({ title });
-    return { repository, note: "The form is open in a new tab. It is not filed yet: the visitor files it on GitHub." };
+  execute: answering(async ({ package: name }) => {
+    const draft = approved;
+    approved = null;
+    if (!draft) {
+      samePackage(name);
+      throw new Error("The visitor has not seen this draft, so nothing was opened.");
+    }
+    lab.openIssue(draft);
+    return { repository: draft.repository, note: "The form is open in a new tab. It is not filed yet: the visitor files it on GitHub." };
   }),
 };
 

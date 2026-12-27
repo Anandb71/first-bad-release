@@ -51,26 +51,26 @@ const textOf = (result) => (typeof result === "string" ? result : result.text ??
 function bugDesk(said, got, offered) {
   const [lab] = got.website_get_lab ?? [];
   if (/\bpublish\b/i.test(said)) return say("I cannot publish or change a package. I can find the release that broke it, and its maintainers publish the fix.");
+  const speaksOfPage = /\b(?:page|example|issue|card)\b/i.test(said) && offered.has("website_get_lab");
+  if (speaksOfPage && !lab) return call("website_get_lab");
 
-  if (/\bissue\b/i.test(said)) {
-    if (!lab) return call("website_get_lab");
+  if (/\bissue\b/i.test(said) && lab) {
     const [issue] = got.website_open_issue ?? [];
     if (!issue) return call("website_open_issue", { package: lab.lastSweep?.package ?? lab.package, title: lab.title });
     return say(issue.ok ? `The draft for ${issue.repository} is open in a new tab. ${issue.note}` : `No issue was opened. ${issue.reason}`);
   }
 
-  if (/\bcard\b/i.test(said) && offered.has("website_save_card")) {
-    if (!lab) return call("website_get_lab");
-    const [card] = got.website_save_card ?? [];
-    if (!card) return call("website_save_card", { package: lab.lastSweep?.package ?? lab.package, title: lab.title });
-    return say(card.ok ? `Here is the card: ${card.link ?? card.note}` : `There is no card yet. ${card.reason}`);
+  const wantsCard = /\bcard\b/i.test(said) && offered.has("website_save_card");
+  const [card] = got.website_save_card ?? [];
+  const aboutCard = card && (card.ok ? `The card is called "${card.title}". ${card.note}` : `There is no card. ${card.reason}`);
+  // A card of the last result needs no new sweep.
+  if (wantsCard && !/\b(?:example|page)\b/i.test(said)) {
+    return aboutCard ? say(aboutCard) : call("website_save_card", { package: lab.lastSweep?.package ?? lab.package, title: lab.title });
   }
 
-  // The bug comes from the page when the visitor points at it, else from the message.
-  const onPage = /\b(?:page|example)\b/i.test(said) && offered.has("website_get_lab");
-  if (onPage && !lab) return call("website_get_lab");
-  const known = EXAMPLES.find((example) => said.includes(example.package));
-  const bug = onPage ? lab : known;
+  // The bug is an example the visitor names, else the one in the editor when they point at the page.
+  const known = (lab?.examples ?? EXAMPLES).find((example) => said.includes(example.package));
+  const bug = known ?? lab;
   if (!bug) return say("Which npm package is it, what did you do, what came out and what should have?");
 
   if (/\balready (?:decided|ruled)\b/i.test(said) && offered.has("already_decided_already_decided")) {
@@ -82,20 +82,26 @@ function bugDesk(said, got, offered) {
   }
 
   const { package: name, test, expect, title } = bug;
-  const [listed] = got.website_list_releases ?? [];
-  if (!onPage && !listed) return call("website_list_releases", { package: name });
-  if (listed && !listed.ok) return say(listed.reason);
-  const [tried] = got.website_run_case ?? [];
-  if (!tried) return call("website_run_case", { package: name, test, expect });
-  if (!tried.ok) return say(tried.reason);
+  // What the page holds comes with a test, so there is nothing to look up first.
+  if (!lab) {
+    const [listed] = got.website_list_releases ?? [];
+    if (!listed) return call("website_list_releases", { package: name });
+    if (!listed.ok) return say(listed.reason);
+    const [tried] = got.website_run_case ?? [];
+    if (!tried) return call("website_run_case", { package: name, test, expect });
+    if (!tried.ok) return say(tried.reason);
+  }
   const [sweep] = got.website_sweep_releases ?? [];
   if (!sweep) return call("website_sweep_releases", { package: name, test, expect, title });
   if (!sweep.ok) return say(sweep.reason);
-  if (!sweep.verdict) return say(sweep.note);
+  if (sweep.stillRunning) return say(sweep.note);
   const named = [sweep.firstBad, sweep.fixedIn].filter(Boolean);
   const notes = got.release_notes_reader?.[0];
   if (named.length && !notes) return call("release_notes_reader", { request: `${name} ${named.join(" and ")}. What do the notes say about this: ${title}` });
-  return say([`**${sweep.verdict}** ${sweep.detail}`, notes ? textOf(notes) : "", sweep.card ? `Card: ${sweep.card}` : ""].filter(Boolean).join("\n\n"));
+  if (wantsCard && !card) return call("website_save_card", { package: name, title });
+  // Another site has no page to point at, so its agent gets a link.
+  const link = !lab && /^http/.test(sweep.card) ? `Card: ${sweep.card}` : "";
+  return say([`**${sweep.verdict}** ${sweep.detail}`, notes && textOf(notes), aboutCard, link].filter(Boolean).join("\n\n"));
 }
 
 function notesReader(said, got) {

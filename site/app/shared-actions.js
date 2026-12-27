@@ -1,7 +1,7 @@
 // What agents can ask of this site, written once. The page registers these for its own
 // agents, and the bridge offers the same ones to agents on other sites.
 
-import { cardFrom, inRanges, reportSweep, tellReplay, typeHint } from "./bench.js";
+import { cardFrom, inRanges, rangesForAgent, reportSweep, tellReplay, typeHint } from "./bench.js";
 import { formatValue, writeExpected } from "../repro-card/values.js";
 import { tell } from "../repro-card/verdict.js";
 
@@ -9,7 +9,7 @@ const PACKAGE = { type: "string", minLength: 1, maxLength: 214, description: "Th
 const VERSION = { type: "string", maxLength: 60, description: "An exact version, such as 2.0.0." };
 const TEST = {
   type: "string", minLength: 1, maxLength: 8000,
-  description: "The body of an async JavaScript function. pkg is the package: pkg.default is its default export, or all of module.exports, and pkg.name is a named export. Return the value to compare. No import, require, console or assert. Nothing that depends on the date, on chance or on the network. For a bug about an error, catch it and return its name.",
+  description: "The body of an async JavaScript function that returns the value to compare. pkg is the package: pkg.default is its default export, or all of module.exports, and pkg.name is the export called name, also in a CommonJS package. Take exports from pkg by name, so that a release without one is skipped and not blamed. No import, require, console or assert, and nothing that depends on the date, on chance or on the network. A test that throws counts as failed, so catch an error only when the error is the right answer, and then return its name.",
 };
 // The runtime's schemas know one type for each field, so this one is text whatever it holds.
 const EXPECT = { type: "string", minLength: 1, maxLength: 4000, description: "The right answer, always sent as a string that holds JSON: \"true\", \"42\", \"[1,2]\" or \"\\\"1 MB\\\"\". A bare true or 42 is refused. Write \"undefined\" for undefined." };
@@ -37,6 +37,9 @@ export const answering = (work) => async (args, { signal } = {}) => {
   }
 };
 
+/** Longer card links than this are too much for a model to copy in one answer. */
+const LONGEST_LINK_TO_COPY = 2000;
+
 /** The reads that need no page. */
 export function sharedReads(bench) {
   return [
@@ -46,17 +49,17 @@ export function sharedReads(bench) {
       effect: "read",
       inputSchema: object({ package: PACKAGE }, ["package"]),
       execute: answering(async ({ package: name }, signal) => {
-        const { versions, latest, prereleases, exports, usage, repository } = await bench.listReleases({ package: name }, { signal });
+        const { versions, latest, prereleases, exports, problem, usage, repository } = await bench.listReleases({ package: name }, { signal });
         return {
           package: name.trim(), latest, count: versions.length, prereleasesLeftOut: prereleases,
           releases: versions.length <= 80 ? versions : byMajor(versions),
-          exports, usage, repository,
+          exports, ...(problem ? { exportsNotKnown: `${latest} ${problem}` } : {}), usage, repository,
         };
       }),
     },
     {
       name: "run_case",
-      description: "Run a test on one release, twice, and see what it gives. Use it to check a test before a sweep: it should fail in a release the visitor calls broken, and give the right answer in one they call good. Without a version it uses the newest release.",
+      description: "Run a test on one release, twice, and see what it gives. Use it to check a test before a sweep: it should fail in a release the visitor calls broken, and pass in one they call good. The result is passes, fails, could not run or changes from run to run. Without a version it uses the newest release.",
       effect: "read",
       inputSchema: object({ package: PACKAGE, test: TEST, expect: EXPECT, version: VERSION }, ["package", "test", "expect"]),
       execute: answering(async (args, signal) => {
@@ -84,7 +87,7 @@ export function sharedReads(bench) {
         return {
           title: replay.card.title, package: replay.card.package, test: replay.card.test, expect: writeExpected(replay.card.expect),
           onTheCard: tell(replay.before.verdict).headline, now: tell(replay.after.verdict).headline,
-          result: headline, detail, releases: inRanges(replay.after.results).slice(0, 60),
+          result: headline, detail, ...rangesForAgent(replay.after.results),
         };
       }),
     },
@@ -93,7 +96,7 @@ export function sharedReads(bench) {
 
 export const SWEEP = {
   name: "sweep_releases",
-  description: "Run a test on every release and get the verdict: which release broke it, which one fixed it, or why no release can be named. Plain code decides, so report its verdict as it is. Check the test with run_case first.",
+  description: "Run a test on every release and get the verdict: which release broke it, which one fixed it, or why no release can be named. Plain code decides, so report its verdict as it is. Check the test with website_run_case first.",
   timeoutMs: 300000,
   inputSchema: object(BUG, ["package", "test", "expect"]),
 };
@@ -106,8 +109,8 @@ export const sweepWithoutPage = (bench) => ({
   timeoutMs: 80000,
   execute: answering(async (bug, signal) => {
     const sweep = await bench.sweep(bug, { signal });
-    const made = await cardFrom(sweep);
-    return { ...reportSweep(sweep), ...(made?.link ? { card: made.link } : {}) };
+    const link = (await cardFrom(sweep))?.link;
+    return { ...reportSweep(sweep), ...(link && link.length <= LONGEST_LINK_TO_COPY ? { card: link } : {}) };
   }),
 });
 

@@ -1,8 +1,6 @@
 // Starts the bug desk in the page. The rest of the page works without it.
 
-import { lab } from "./app/lab.js";
-import { reviewIssue } from "./app/review.js";
-import { samePackage } from "./site-actions.js";
+import { askAboutIssue } from "./site-actions.js";
 
 const GREETING = "Tell me which npm package misbehaves, what you did, what came out and what should have. I write a test, run it on every release and tell you which one broke it.";
 const OWN_QUESTIONS = new Set(["open_issue"]);
@@ -18,16 +16,8 @@ const needsKey = (engine) => !engine.mockLLM && !engine.publisherFundedLLM && (!
 async function review(items, askTheirWay) {
   const own = items.filter((item) => item.origin === location.origin && OWN_QUESTIONS.has(item.action));
   if (own.length && items.length > 1) throw new Error("Nothing ran. An issue draft needs its own question, so ask for it on its own.");
-  let confirmed;
-  if (own.length) {
-    // A refusal is thrown here, so no dialog opens for something that cannot work, and the
-    // agent gets the reason.
-    const { package: name, title } = own[0].arguments;
-    samePackage(name);
-    confirmed = await reviewIssue(lab.draftIssue({ title }));
-  } else {
-    confirmed = await askTheirWay(items);
-  }
+  // It throws when there is nothing to open, so no dialog comes up and the agent gets the reason.
+  const confirmed = own.length ? await askAboutIssue(own[0].arguments) : await askTheirWay(items);
   keepFocusInChat();
   return confirmed;
 }
