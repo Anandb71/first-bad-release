@@ -61,7 +61,7 @@ export class ReleaseStrip {
     const cells = [];
     let left = [];
     const closeGap = () => {
-      if (left.length) cells.push(el("li", { class: "gap" }, el("span", {}, `${left.length} not run`)));
+      if (left.length) cells.push(el("li", { class: "gap", title: `${left.length} not run` }, el("span", {}, String(left.length), el("span", { class: "visually-hidden" }, " not run"))));
       left = [];
     };
     for (const version of this.#versions) {

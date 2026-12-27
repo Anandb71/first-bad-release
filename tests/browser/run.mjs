@@ -258,6 +258,21 @@ describe("First Bad Release in a real browser", { concurrency: 3 }, () => {
     assert.equal(await tried({ ...good, test: "pkg.default('a');" }, "#verdict"), "The test gives nothing back.");
   });
 
+  check("a package with thousands of releases is narrowed down instead of run in full", async (visit) => {
+    const page = await visit();
+    await fillIn(page, { package: "electron-to-chromium", test: "return typeof pkg.fullVersions['30.0.0'];", expect: "string" });
+    await page.click("#run");
+    assert.equal(await settled(page), "only-fixed");
+    // 1.4.736 has no Electron 30 in its full-versions.js, and 1.4.737 has.
+    assert.equal(await text(page, "#verdict"), "1.4.737 fixed it.");
+    const cells = await strip(page);
+    assert.deepEqual([cells["1.4.736"].state, cells["1.4.737"].state], ["fail", "pass"]);
+    assert.ok(Object.keys(cells).length < 100, `${Object.keys(cells).length} releases ran`);
+    const leftOut = await page.evaluate(() => [...document.querySelectorAll("#strip .gap")].reduce((sum, gap) => sum + parseInt(gap.textContent, 10), 0));
+    assert.match(await text(page, "#subject"), new RegExp(`· ${leftOut + Object.keys(cells).length} releases$`));
+    assert.match(await text(page, "#verdict-detail"), new RegExp(`I left out ${leftOut} releases`));
+  });
+
   check("a package that cannot run here gets a reason and no blame", async (visit) => {
     const page = await visit("", { expect: [/status of 404.*type-fest/] });
     const said = async (name, from, to) => {

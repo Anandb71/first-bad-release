@@ -114,12 +114,12 @@ export class LabView {
     const gates = byId("gates");
     gates.hidden = running || !verdict || (!verdict.newestRun && verdict.status !== "nothing-ran");
     if (gates.hidden) return;
-    const { pass, fail, flaky } = verdict.counts;
+    const { pass, fail, flaky, skip, notRun } = verdict.counts;
     const gate = (met, text, count) => el("li", { data: { met: met ? "yes" : "no" } }, el("strong", {}, text), ` ${count}`);
     gates.replaceChildren(
       gate(pass > 0, "A release passes.", pass === 1 ? "1 does" : `${pass || "None"} do`),
       gate(fail > 0, "A release fails.", fail === 1 ? "1 does" : `${fail || "None"} do`),
-      gate(!flaky && pass + fail > 0, "The answers repeat.", flaky ? `${flaky} changed on the second run` : pass + fail ? "Every release ran twice" : "Nothing ran"),
+      gate(!flaky && pass + fail > 0, "The answers repeat.", flaky ? `${flaky} changed on the second run` : pass + fail ? `Every release ${skip || notRun ? "that ran did so" : "ran"} twice` : "Nothing ran"),
     );
   }
 

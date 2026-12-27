@@ -117,7 +117,8 @@ h1 { font: 700 clamp(30px, 4.4vw, 54px)/1.08 var(--mono); letter-spacing: -0.055
 .strip [data-state="skip"] button { background: repeating-linear-gradient(135deg, var(--band-raised) 0 6px, var(--band) 6px 12px); color: var(--band-soft); }
 .flag { position: absolute; left: 0; bottom: 3px; color: var(--pass); font: 600 11px/1.3 var(--mono); letter-spacing: -0.05em; white-space: nowrap; }
 [data-flag="broke"] .flag { top: 3px; bottom: auto; color: var(--fail); }
-.strip .gap { display: grid; align-items: center; color: var(--band-soft); font-size: 13px; text-align: center; }
+/* Releases that were left out: their number, under a line that goes on without a colour. */
+.strip .gap > span { display: grid; place-items: center; height: 62px; border-top: 6px dotted var(--band-line); color: var(--band-soft); font: 500 12px/1 var(--mono); }
 
 /* Many releases: narrow cells, and only the major versions are written out. */
 .strip.dense { grid-template-columns: repeat(auto-fill, minmax(21px, 1fr)); row-gap: 14px; }
@@ -127,7 +128,8 @@ h1 { font: 700 clamp(30px, 4.4vw, 54px)/1.08 var(--mono); letter-spacing: -0.055
 .strip.dense .version, .strip.dense .flag { display: none; }
 .strip.dense .mark { font-size: 11px; }
 .strip.dense [data-flag] button { box-shadow: inset 0 0 0 2px var(--band-ink); }
-.strip.dense .gap { grid-column: span 3; }
+.strip.dense .gap { grid-column: span 2; }
+.strip.dense .gap > span { height: 34px; border-top-width: 5px; font-size: 11px; }
 
 .strip-line { min-height: 1.55em; margin-top: 12px; color: var(--band-ink); overflow-wrap: anywhere; }
 .strip-line strong { font: 600 0.86em/1 var(--mono); }
