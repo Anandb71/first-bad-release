@@ -75,7 +75,8 @@ questions to you work together. It says nothing about how well a real model writ
 * Your messages, the test and its results go to the provider you pick. The packages still
   run only in your browser.
 * The chat keeps the key in your browser. On localhost it also puts it in a cookie, which
-  anything else you run on localhost can read. Press **Delete setup** when you are done.
+  anything else you run on localhost can read. When you are done, press **Delete setup** and
+  close the tab, since the tab holds on to the key until then.
 
 ## What can go wrong, and what cannot
 
