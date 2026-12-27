@@ -68,7 +68,7 @@ function bugDesk(said, got, offered) {
     return aboutCard ? say(aboutCard) : call("website_save_card", { package: lab.lastSweep?.package ?? lab.package, title: lab.title });
   }
 
-  // The bug is an example the visitor names, else the one in the editor when they point at the page.
+  // The bug is an example the visitor names, else the one in the editor when they speak of the page.
   const known = (lab?.examples ?? EXAMPLES).find((example) => said.includes(example.package));
   const bug = known ?? lab;
   if (!bug) return say("Which npm package is it, what did you do, what came out and what should have?");
@@ -168,7 +168,7 @@ On the page, open AI model settings and fill in:
   API key       anything, such as local
   Advanced settings, Provider URL   ${url}
   Advanced settings, Model          ${MODEL}
-Then press Save and start, and ask: Run the example on the page and tell me which release broke it.
+Then press Save and start, and ask: Run the escape-string-regexp example and tell me which release broke it.
 
 Press Ctrl and C to stop.`);
 }
