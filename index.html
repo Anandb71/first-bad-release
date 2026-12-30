@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Scripts come from this site only. Package code never runs in this page: it runs in
+         repro-card/sandbox.html, which has a policy of its own. The runtime adds inline
+         styles, and a visitor may use any model provider, so both of those stay open. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; frame-src 'self' https://muratbhh222-hub.github.io; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+    <meta name="description" content="Find the npm release that broke something. An agent turns your bug into a test, your browser runs it on every release, and plain code points at the first bad one.">
+    <meta name="theme-color" content="#0e1830">
+    <title>First Bad Release: which npm release broke it?</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="preload" href="fonts/martian-mono.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="styles.css">
+    <link rel="agent-manifest" href="agent-manifest.json">
+    <script type="module" src="app/main.js"></script>
+    <script type="module" src="site.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#result">Skip to the releases</a>
+    <header class="top wrap">
+      <a class="brand" href="./">First Bad Release</a>
+      <nav aria-label="Main">
+        <a href="#assistant">Bug desk</a>
+        <a href="#how">How it decides</a>
+        <a href="card.html">Open a card</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="intro wrap">
+        <div>
+          <h1>Which release broke&nbsp;it?</h1>
+          <p class="lead">Describe a bug in an npm package. An agent turns it into a small test, your browser runs that test on every release, and plain code points at the first bad one.</p>
+        </div>
+        <div class="examples" role="group" aria-labelledby="examples-title">
+          <p id="examples-title">Two real ones, ready to run. No key needed.</p>
+          <button type="button" class="example" data-example="hyphen">
+            <span class="example-label">A bug that came and went</span>
+            <span class="example-package">escape-string-regexp</span>
+            <span>An escaped hyphen breaks unicode patterns.</span>
+          </button>
+          <button type="button" class="example" data-example="bytes">
+            <span class="example-label">A change made on purpose</span>
+            <span class="example-package">pretty-bytes</span>
+            <span>999999 bytes no longer reads 1000 kB.</span>
+          </button>
+        </div>
+      </section>
+
+      <section id="result" class="band" aria-labelledby="verdict" data-status="idle">
+        <div class="wrap">
+          <p id="refusal" class="refusal" role="alert"></p>
+          <p id="subject" class="subject">No package yet</p>
+          <h2 id="verdict" class="verdict" aria-live="polite">Every release gets a cell here.</h2>
+          <p id="verdict-detail" class="verdict-detail">Green when the test passes, red and out of line when it fails. Pick an example, describe a bug, or write a test below.</p>
+          <ol id="strip" class="strip" aria-label="Releases, oldest first"></ol>
+          <p id="strip-line" class="strip-line"></p>
+          <ul id="gates" class="gates" aria-label="What a verdict needs" hidden></ul>
+        </div>
+      </section>
+
+      <div id="aftermath" class="aftermath wrap" hidden>
+        <section id="notes" aria-labelledby="notes-title" hidden>
+          <h2 id="notes-title">What the maintainers wrote</h2>
+          <p class="hint">Bug or decision? The notes help you tell. They never change the verdict.</p>
+          <div id="notes-list" class="notes-list"></div>
+        </section>
+        <section id="card" aria-labelledby="card-title" hidden>
+          <h2 id="card-title">Pass it on</h2>
+          <p id="card-text">This card holds the test, the right answer and what every release said. Whoever opens it can run the whole thing again in their own browser.</p>
+          <div class="buttons">
+            <button type="button" id="copy-link" class="primary">Copy the card link</button>
+            <button type="button" id="save-file">Download the card</button>
+            <a id="open-card" class="button" target="_blank" rel="noopener">Open the card</a>
+            <button type="button" id="draft-issue">Draft an issue</button>
+          </div>
+          <p id="card-hint" class="hint" role="status"></p>
+        </section>
+      </div>
+
+      <div class="desk wrap">
+        <section id="assistant" class="assistant panel" aria-labelledby="assistant-heading">
+          <h2 id="assistant-heading">Describe it to the bug desk</h2>
+          <p>Say which package it is, what you did, what came out and what should have. The bug desk writes the test, runs it on this page and reads the release notes for you.</p>
+          <p class="hint">It needs your own key for a model provider. Your messages, the test and its results go to that provider. The packages run only in your browser. Saving a key loads the page again, and your test stays in the editor.</p>
+          <p id="assistant-status" class="hint" role="status">Connecting the bug desk. If this message stays, it could not load, and the rest of the page still works.</p>
+          <div id="agent-app">
+            <div data-ns-slot="header"></div>
+            <div data-ns-slot="settings"></div>
+            <div data-ns-slot="chat"></div>
+            <div data-ns-slot="agents"></div>
+          </div>
+        </section>
+
+        <section id="editor" class="panel" aria-labelledby="editor-heading">
+          <h2 id="editor-heading">Or write the test yourself</h2>
+          <p id="replaced" class="replaced" hidden>This took the place of what you had typed. <button type="button" id="put-back">Put mine back</button></p>
+          <form id="bug-form" novalidate>
+            <label for="bug-title">The bug in one line</label>
+            <input id="bug-title" name="title" maxlength="200" autocomplete="off">
+
+            <label for="bug-package">Package on npm</label>
+            <input id="bug-package" name="package" class="code" maxlength="214" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+
+            <label for="bug-test">Test</label>
+            <p id="bug-test-help" class="hint">The body of an async function. <code>pkg.default</code> is the default export and <code>pkg.name</code> a named one. Return a value.</p>
+            <textarea id="bug-test" name="test" class="code" rows="6" maxlength="8000" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="bug-test-help" required></textarea>
+
+            <label for="bug-expect">Right answer</label>
+            <p id="bug-expect-help" class="hint">As JSON, such as <code>true</code>, <code>42</code> or <code>"1 MB"</code>.</p>
+            <input id="bug-expect" name="expect" class="code" maxlength="4000" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="bug-expect-help" required>
+
+            <details id="bug-range">
+              <summary>Only some releases</summary>
+              <div class="range">
+                <label for="bug-from">From <input id="bug-from" name="from" class="code" placeholder="1.0.0" autocomplete="off" spellcheck="false"></label>
+                <label for="bug-to">To <input id="bug-to" name="to" class="code" placeholder="2.0.0" autocomplete="off" spellcheck="false"></label>
+              </div>
+            </details>
+
+            <div class="buttons">
+              <button type="submit" id="run" class="primary">Run every release</button>
+              <button type="button" id="stop" hidden>Stop</button>
+            </div>
+            <p id="form-message" class="form-message" role="alert"></p>
+          </form>
+        </section>
+      </div>
+
+      <section id="how" class="how wrap" aria-labelledby="how-title">
+        <h2 id="how-title">The model never picks the release</h2>
+        <div class="how-grid">
+          <div>
+            <h3>How it decides</h3>
+            <p>The model writes the test and reads the release notes. Plain code gives the verdict, and it names a release only when three things hold: at least one release passes, at least one fails, and every release gives the same answer when it runs a second time.</p>
+            <p>If one of them is missing, you get told what is missing. You do not get a guess.</p>
+          </div>
+          <div>
+            <h3>Where the package runs</h3>
+            <p>Each run gets a new worker inside a sandboxed frame. The package cannot see this page, its storage or your key. It cannot reach the network, except to import npm packages from jsDelivr. A test is stopped after two seconds. A card from someone else may give it up to ten.</p>
+            <p>Opening an issue is the one thing that always waits for your yes. You see the whole text first, and nothing is filed until you press the button on GitHub.</p>
+          </div>
+          <div>
+            <h3>What it cannot do</h3>
+            <ul>
+              <li>Packages that need Node or a web page do not run here. Their releases are marked as could not run. A package that only behaves differently without a page can still look broken.</li>
+              <li>It uses the browser builds that jsDelivr makes, with the dependency versions jsDelivr picked. What you install may differ.</li>
+              <li>Releases go by version number, not by date. Prereleases are left out.</li>
+              <li>Above 150 releases it runs a spread of them and closes in on each change. A bug that came and went in between stays hidden.</li>
+              <li>A red cell means the answer changed. Whether that is a bug is for people to say.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="wrap">
+      <p>Built by Anand Biju for the Cognizant Open Agentic Web Challenge. It has no ties to npm, jsDelivr or GitHub.</p>
+      <p>For agents: <a href="agent-manifest.json">agent-manifest.json</a></p>
+    </footer>
+  </body>
+</html>

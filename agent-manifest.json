@@ -1,0 +1,89 @@
+{
+  "brand": "Bug desk",
+  "networks": [
+    {
+      "name": "first_bad_release",
+      "front_man": "bug_desk",
+      "hocon": "./first_bad_release.network.json",
+      "description": "Tell me about a bug in an npm package, and I find the release that broke it.",
+      "tags": [
+        "agentified-website",
+        "npm",
+        "regression",
+        "bisect",
+        "developer-tools"
+      ],
+      "sample_queries": [
+        "Run the escape-string-regexp example and tell me which release broke it.",
+        "pretty-bytes used to give 1000 kB for 999999 bytes and now gives 1 MB. Which release changed that, and was it on purpose?",
+        "After an upgrade, escape-string-regexp makes an invalid regex when the text has a hyphen and I use the u flag. Find the bad release.",
+        "Run the pretty-bytes example and make a card of the result for a colleague.",
+        "Publish a fixed version of pretty-bytes to npm for me."
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [
+    "https://muratbhh222-hub.github.io"
+  ],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Calls only the partner site in allowed_peers, after the visitor agrees, plus this page's own actions."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "first_bad_release",
+    "front_man": "bug_desk",
+    "available": false,
+    "reason": "This is a static site. A public MCP address needs a server."
+  },
+  "theme": {
+    "primary": "#2346c7"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "first_bad_release",
+        "front_man": "bug_desk",
+        "aliases": [
+          "first_bad_release",
+          "bug_desk"
+        ],
+        "url": "first_bad_release"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_lab",
+      "list_releases",
+      "run_case",
+      "sweep_releases",
+      "save_card",
+      "replay_card",
+      "read_release_notes",
+      "open_issue"
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "protocol": "nsdeploy-agent-mcp/v1",
+  "network": "first_bad_release",
+  "front_man": "bug_desk",
+  "available": false,
+  "reason": "This is a static site. A public MCP address needs a server."
+}
