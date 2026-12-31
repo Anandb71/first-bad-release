@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Scripts come from this site only. Package code never runs in this page: it runs in
+         repro-card/sandbox.html, which has a policy of its own. The runtime adds inline
+         styles, and a visitor may use any model provider, so both of those stay open.
+         Frames may come from any https site, because a partner's agents can ask partners of
+         their own, and each of those answers from a hidden frame. Who is asked at all is
+         decided by the list in agent-manifest.json and by the visitor, every time. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; frame-src 'self' https:; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+    <!-- A card sits in the address, after the #. Do not hand it to the sites this page links to. -->
+    <meta name="referrer" content="no-referrer">
+    <meta name="description" content="A desk for npm maintainers. It takes a bug report as a repro card, runs its test again on every release in your browser, and accepts it only if the bug shows up.">
+    <meta name="theme-color" content="#173a32">
+    <title>Can Reproduce: the bug shows up, or the card goes back</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="preload" href="fonts/martian-mono.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="base.css">
+    <link rel="stylesheet" href="styles.css">
+    <link rel="agent-manifest" href="agent-manifest.json">
+    <script type="module" src="app/main.js"></script>
+    <script type="module" src="site.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#desk">Skip to the desk</a>
+    <header class="top wrap">
+      <a class="brand" href="./">Can Reproduce</a>
+      <nav aria-label="Main">
+        <a href="#assistant">Card desk</a>
+        <a href="#how">How it decides</a>
+        <a href="https://anandb71.github.io/first-bad-release/">First Bad Release</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="intro wrap">
+        <div>
+          <h1>The bug shows up, or the card goes back.</h1>
+          <p class="lead">A desk for people who maintain npm packages. It takes a bug report as a repro card, runs the card's test again on every release in your browser, and accepts it only if the same releases fail.</p>
+          <p id="policy" class="policy"></p>
+        </div>
+        <form id="card-form" class="intake" novalidate>
+          <label for="card-input">Put a card on the desk</label>
+          <p id="card-input-help" class="hint">Its link, or what is in its file.</p>
+          <textarea id="card-input" class="code" rows="3" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="card-input-help"></textarea>
+          <div class="buttons">
+            <button type="submit" class="primary">Check this card</button>
+            <label for="card-file" class="button file">Choose its file<input id="card-file" type="file" class="visually-hidden" accept=".json,application/json"></label>
+          </div>
+          <p id="form-message" class="form-message" role="alert"></p>
+        </form>
+      </section>
+
+      <section class="samples wrap" aria-labelledby="samples-title">
+        <h2 id="samples-title">No card at hand? Take one of these.</h2>
+        <p class="hint">The first is real. The other three are made up, to show why a card goes back.</p>
+        <div id="samples" class="sample-row"></div>
+      </section>
+
+      <section id="desk" class="desk" aria-label="The desk" data-state="empty">
+        <div class="wrap">
+          <div id="blank" class="blank">
+            <p><strong>The desk is empty.</strong> A card holds a small test and what every release answered. It holds no verdict, so nobody has to take the reporter's word. This desk works it out again.</p>
+          </div>
+
+          <article id="sheet" class="sheet" aria-labelledby="card-title" hidden>
+            <header class="sheet-head">
+              <div>
+                <p id="card-made" class="hint"></p>
+                <h2 id="card-title" tabindex="-1"></h2>
+                <p id="card-claim" class="claim"></p>
+              </div>
+              <p id="stamp" class="stamp" aria-hidden="true" hidden></p>
+            </header>
+
+            <div class="ruling">
+              <h3 id="decision" aria-live="polite"></h3>
+              <p id="decision-detail"></p>
+              <p id="decision-next" class="next"></p>
+              <div class="buttons">
+                <button type="button" id="check" class="primary">Run it here and decide</button>
+                <button type="button" id="stop" hidden>Stop</button>
+                <button type="button" id="copy-reply" hidden>Copy a reply for the reporter</button>
+                <button type="button" id="copy-link">Copy a link to this card</button>
+                <a id="open-reporter" class="button" target="_blank" rel="noopener">Open it in First Bad Release</a>
+                <button type="button" id="clear">Take it off the desk</button>
+              </div>
+            </div>
+
+            <div class="evidence">
+              <p class="lanes-key">Every release, oldest first. The upper half is what the card says, the lower half what happened here.</p>
+              <ol id="lanes" class="lanes" aria-label="Releases, oldest first"></ol>
+              <p id="lane-line" class="lane-line"></p>
+            </div>
+
+            <div class="reading">
+              <section aria-labelledby="test-title">
+                <h3 id="test-title">The reporter's test</h3>
+                <pre id="card-test" class="listing" tabindex="0"></pre>
+                <p>The right answer, says the reporter, is <code id="card-expect"></code></p>
+              </section>
+              <section aria-labelledby="closer-title">
+                <h3 id="closer-title">Read it before you act on it</h3>
+                <p>A stranger wrote this test. One that finds out which release it runs on can fail there on purpose, and it does so again in every rerun. So this page searches it for a few words that hint at that.</p>
+                <p id="closer"></p>
+              </section>
+            </div>
+
+            <details id="reply" class="reply" hidden>
+              <summary>The reply, word for word</summary>
+              <pre id="reply-text" class="listing" tabindex="0"></pre>
+              <p class="hint">Plain code wrote it. Nothing was sent: paste it into the issue yourself.</p>
+            </details>
+          </article>
+        </div>
+      </section>
+
+      <div class="talk wrap">
+        <section id="assistant" class="assistant panel" aria-labelledby="assistant-heading">
+          <h2 id="assistant-heading">Ask the card desk</h2>
+          <p>It checks a card for you, explains the decision and reads the test with you. It can ask First Bad Release what the release notes say. It cannot change a decision.</p>
+          <p class="hint">It needs your own key for a model provider. Your messages, the card's test and its results go to that provider. The key stays in this tab and is gone when you close it. Saving a key loads the page again, and the card stays in the address.</p>
+          <p id="assistant-status" class="hint" role="status">Connecting the card desk. If this message stays, it could not load, and the rest of the page still works.</p>
+          <div id="agent-app">
+            <div data-ns-slot="header"></div>
+            <div data-ns-slot="settings"></div>
+            <div data-ns-slot="chat"></div>
+            <div data-ns-slot="agents"></div>
+          </div>
+        </section>
+
+        <section class="ways" aria-labelledby="ways-title">
+          <h2 id="ways-title">How a card gets here</h2>
+          <dl>
+            <dt>You bring it</dt>
+            <dd>Paste the link from an issue, or choose the file somebody attached.</dd>
+            <dt>First Bad Release hands it over</dt>
+            <dd><a href="https://anandb71.github.io/first-bad-release/">That site</a> is for the person who hit the bug, and it makes the cards. It has a button that asks this desk, and its agent can do the same.</dd>
+            <dt>Any other site's agent does</dt>
+            <dd>This desk's checks are open to every site. Its code then runs in a hidden frame, in the browser of whoever sent the card, and that site cannot reach in. It can still claim what it likes. So when somebody tells you that a card was accepted, put it on the desk yourself.</dd>
+          </dl>
+          <p class="hint">There is no server and no inbox behind this page. Nobody is told about a card you check, and nothing is kept.</p>
+        </section>
+      </div>
+
+      <section id="how" class="how wrap" aria-labelledby="how-title">
+        <h2 id="how-title">Plain code decides, and here is how</h2>
+        <div class="table">
+          <table>
+            <thead><tr><th scope="col">What this desk finds</th><th scope="col">What it does</th></tr></thead>
+            <tbody>
+              <tr><td>Every release it could compare gives the same result as on the card, and the bug shows up between two of them.</td><td>Accepts the card.</td></tr>
+              <tr><td>The card says a release fails, and here every one of them passes.</td><td>Refuses it. The bug does not reproduce.</td></tr>
+              <tr><td>Some releases give another answer than the card says.</td><td>Refuses it. Somebody changed the answers, or the package behaves differently where they were made.</td></tr>
+              <tr><td>A release changes its answer when it runs a second time.</td><td>Refuses it. That proves nothing, for or against.</td></tr>
+              <tr><td>No release on the card passes.</td><td>Refuses it. Nothing shows that the test can pass, so a person has to read it.</td></tr>
+              <tr><td>The package needs Node or a web page, or the releases that matter could not run.</td><td>Refuses it, and says that this is no fault of the report.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="how-grid">
+          <div>
+            <h3>What accepted means</h3>
+            <p>The test gives the same answers here as it did for the reporter. That is all. Whether the change is a bug or was made on purpose is for you to say, and you should read the test first.</p>
+          </div>
+          <div>
+            <h3>Where the test runs</h3>
+            <p>In a new worker for every run, inside a sandboxed frame. It cannot see this page or your key, and it cannot reach the network, except to import npm packages from jsDelivr. A run is stopped when its time is up, which a card can set to at most ten seconds.</p>
+          </div>
+          <div>
+            <h3>Run a desk of your own</h3>
+            <p>This one takes cards about any package and belongs to no project. The <a href="https://github.com/Anandb71/first-bad-release/tree/main/maintainer">source</a> is under the MIT licence. Name your packages in <code>policy.js</code>, run <code>npm run maintainer</code>, put the folder it writes on any static host, and ask for a card in your issue template.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="wrap">
+      <p>Built by Anand Biju for the Cognizant Open Agentic Web Challenge. It has no ties to npm, jsDelivr, GitHub or the people who maintain these packages.</p>
+      <p>For agents: <a href="agent-manifest.json">agent-manifest.json</a></p>
+    </footer>
+  </body>
+</html>

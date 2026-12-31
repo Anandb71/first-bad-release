@@ -1,0 +1,11 @@
+{
+  "networks": [
+    {
+      "name": "can_reproduce"
+    }
+  ],
+  "actions": {
+    "version": 1,
+    "module": "./bridge-actions.js"
+  }
+}

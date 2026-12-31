@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "can_reproduce",
+      "front_man": "card_desk",
+      "aliases": [
+        "can_reproduce",
+        "card_desk"
+      ],
+      "url": "can_reproduce"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

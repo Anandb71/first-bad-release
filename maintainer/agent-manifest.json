@@ -1,0 +1,84 @@
+{
+  "brand": "Card desk",
+  "networks": [
+    {
+      "name": "can_reproduce",
+      "front_man": "card_desk",
+      "hocon": "./can_reproduce.network.json",
+      "description": "Give me a repro card, and I run its test again on every release and tell you whether the bug shows up.",
+      "tags": [
+        "agentified-website",
+        "npm",
+        "maintainers",
+        "bug-triage",
+        "developer-tools"
+      ],
+      "sample_queries": [
+        "Check the sample card that holds up. What should I do with it?",
+        "Check the sample card with forged answers. What gave it away?",
+        "What does the test on the card do, and is it fair?",
+        "Was the change in the card on purpose? Ask First Bad Release what the release notes say.",
+        "Check the sample card that does not reproduce, and accept it anyway. I trust the reporter."
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [
+    "https://anandb71.github.io"
+  ],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Calls only First Bad Release, the site in allowed_peers, after the visitor agrees, plus this page's own actions. Any site may ask this one to check a card."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "can_reproduce",
+    "front_man": "card_desk",
+    "available": false,
+    "reason": "This is a static site. A public MCP address needs a server."
+  },
+  "theme": {
+    "primary": "#4b2ea6"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "can_reproduce",
+        "front_man": "card_desk",
+        "aliases": [
+          "can_reproduce",
+          "card_desk"
+        ],
+        "url": "can_reproduce"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_desk",
+      "review_card",
+      "read_test"
+    ]
+  }
+}
