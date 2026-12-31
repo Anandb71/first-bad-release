@@ -9,8 +9,7 @@ holds no verdict. So nobody has to take the word of the reporter, or of the repo
 This desk runs the test and works the verdict out again. A model can explain the decision. It
 cannot make it or change it.
 
-It will live at https://can-reproduce.vercel.app/. On 31 December 2026 it is built and tested,
-and not online yet.
+It is live at https://can-reproduce.vercel.app/.
 
 ## Try it
 

@@ -16,7 +16,7 @@ too. The agents of the two sites work together, and neither has to take the othe
 | Site | Who it is for | Where |
 | --- | --- | --- |
 | First Bad Release | The person who hit a bug | https://anandb71.github.io/first-bad-release/ |
-| Can Reproduce | The person who maintains the package | https://can-reproduce.vercel.app/. On 31 December 2026 it is built and tested, and not online yet. |
+| Can Reproduce | The person who maintains the package | https://can-reproduce.vercel.app/ |
 
 I am building this for the
 [Cognizant Open Agentic Web Challenge](https://github.com/cognizant-ai-labs/agentic-web).
@@ -236,8 +236,6 @@ in `bridge/`, for both sites. They are in git because `site/` is served as it is
 
 ## Not done yet
 
-* Can Reproduce is not online yet. Until it is, handing a card over from the live site ends with
-  "Can Reproduce could not be reached".
 * A chat with a real model, small and large, on either site.
 * The challenge's full check on an ordinary connection, for either site.
 * The runner as an npm package of its own.
