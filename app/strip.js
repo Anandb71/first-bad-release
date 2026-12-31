@@ -2,7 +2,7 @@
 // test drops out of line, so a break shows as a fault in the strip and not only as red.
 
 import { RUN_ALL_UP_TO } from "../repro-card/plan.js";
-import { el } from "./dom.js";
+import { el, markOpen, walkWithKeys } from "./dom.js";
 
 const WORDS = { waiting: "waiting", pass: "passes", fail: "fails", flaky: "changes its answer", skip: "could not run", "not-run": "not run" };
 const MARKS = { pass: "✓", fail: "✕", flaky: "~", skip: "?", "not-run": "·" };
@@ -22,7 +22,7 @@ export class ReleaseStrip {
     this.#list = list;
     this.#line = line;
     list.addEventListener("click", (event) => this.#choose(event.target.closest("li")?.dataset.version));
-    list.addEventListener("keydown", (event) => this.#move(event));
+    walkWithKeys(list, (cell) => this.#choose(cell.dataset.version));
   }
 
   /** Draw the strip from the start. results holds what is known already. */
@@ -97,22 +97,7 @@ export class ReleaseStrip {
     const result = this.#results.get(version);
     if (!result) return;
     this.#selected = version;
-    for (const button of this.#list.querySelectorAll("button")) {
-      const open = button.parentElement.dataset.version === version;
-      button.setAttribute("aria-pressed", String(open));
-      button.tabIndex = open ? 0 : -1;
-    }
+    markOpen(this.#list, (cell) => cell.dataset.version === version);
     this.#line.replaceChildren(el("strong", {}, version), ` ${WORDS[result.state]}. It ${result.says}${/[.!?]$/.test(result.says) ? "" : "."}`);
-  }
-
-  #move(event) {
-    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
-    const buttons = [...this.#list.querySelectorAll("button:enabled")];
-    const at = buttons.indexOf(event.target);
-    const next = event.key === "Home" ? buttons[0] : event.key === "End" ? buttons.at(-1) : step && buttons[at + step];
-    if (at < 0 || !next) return;
-    event.preventDefault();
-    next.focus();
-    this.#choose(next.parentElement.dataset.version);
   }
 }

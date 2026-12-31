@@ -5,11 +5,11 @@ import { writeExpected } from "../repro-card/values.js";
 import { byId } from "./dom.js";
 import { lab } from "./lab.js";
 import { LabView } from "./lab-view.js";
-import { reviewIssue } from "./review.js";
+import { reviewHandoff, reviewIssue } from "./review.js";
 
 const KEPT = "first-bad-release:editor";
 
-new LabView(lab, { review: reviewIssue });
+new LabView(lab, { review: reviewIssue, reviewHandoff });
 
 /** The card in the address, packed, or "". */
 const cardInAddress = () => /^#card=(.+)$/.exec(location.hash)?.[1] ?? "";

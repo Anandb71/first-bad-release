@@ -1,0 +1,109 @@
+/* What the two sites of this project share: the type, the controls, the chat. Each site sets
+   its own colours in styles.css, which loads after this file. */
+
+@font-face {
+  font-family: "Martian Mono";
+  src: url("fonts/martian-mono.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("fonts/instrument-sans.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+  --mono: "Martian Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --radius: 6px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 400 17px/1.55 var(--sans); }
+[hidden] { display: none !important; }
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
+h1 { font: 700 clamp(30px, 4.4vw, 54px)/1.08 var(--mono); letter-spacing: -0.055em; text-wrap: balance; }
+h2 { font-size: 22px; line-height: 1.25; font-weight: 650; text-wrap: balance; }
+h3 { font-size: 17px; line-height: 1.35; font-weight: 650; }
+a { color: var(--accent); text-underline-offset: 3px; }
+a:hover { color: var(--accent-deep); }
+code, .code { font-family: var(--mono); font-size: 0.82em; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.wrap { width: 100%; max-width: 1200px; margin-inline: auto; padding-inline: 24px; }
+.lead { max-width: 56ch; margin-top: 18px; font-size: 19px; }
+.hint { color: var(--soft); font-size: 15px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip-link { position: absolute; left: 24px; top: -60px; z-index: 5; padding: 10px 16px; background: var(--ink); color: #fff; }
+.skip-link:focus { top: 12px; color: #fff; }
+
+/* The chat brings its own controls, so the rules for ours stop at its door. */
+:where(button:not(#agent-app *), .button) {
+  display: inline-block; padding: 10px 16px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--panel); color: var(--ink); font: 600 15px/1.3 var(--sans); text-decoration: none; cursor: pointer;
+}
+:where(button:not(#agent-app *):enabled, .button):hover { border-color: var(--ink); color: var(--ink); }
+:where(button:not(#agent-app *)):disabled { opacity: 0.55; cursor: default; }
+button.primary { border-color: var(--accent); background: var(--accent); color: #fff; }
+button.primary:hover:enabled { border-color: var(--accent-deep); background: var(--accent-deep); color: #fff; }
+.buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+
+:where(label:not(#agent-app *)) { display: block; font-weight: 600; font-size: 16px; }
+:where(input:not(#agent-app *), textarea) { width: 100%; margin-top: 6px; padding: 10px 12px; border: 1px solid var(--field-line); border-radius: var(--radius); background: #fff; color: var(--ink); font: 400 16px/1.45 var(--sans); }
+input.code, textarea.code { font: 400 14px/1.65 var(--mono); letter-spacing: -0.03em; }
+textarea { display: block; min-height: 130px; resize: vertical; }
+.form-message { margin-top: 12px; color: var(--red-ink); }
+.form-message:empty { display: none; }
+.drop { padding: 22px; border: 2px dashed var(--field-line); border-radius: 10px; background: var(--panel); }
+.drop.over { border-color: var(--accent); background: var(--tint); }
+.drop input { padding: 10px 0 0; border: 0; background: none; }
+
+.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding-block: 18px; }
+.brand { color: var(--ink); font: 700 15px/1.2 var(--mono); letter-spacing: -0.02em; text-decoration: none; }
+.top nav { display: flex; flex-wrap: wrap; gap: 4px 22px; font-size: 16px; }
+.top nav a { color: var(--ink); text-decoration-color: var(--line); }
+.panel { padding: 24px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.panel > * + * { margin-top: 10px; }
+.listing { margin: 0; padding: 16px 18px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); font: 400 14px/1.65 var(--mono); letter-spacing: -0.03em; white-space: pre-wrap; overflow-wrap: anywhere; }
+footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 24px; padding-block: 22px 36px; border-top: 1px solid var(--line); color: var(--soft); font-size: 15px; }
+dialog { color: var(--ink); }
+dialog::backdrop { background: rgb(14 24 48 / 0.6); }
+
+/* The chat. The runtime draws it and reads these colours from here. White text sits on the
+   primary and accent colours, so both stay dark. */
+#agent-app {
+  --ns-font: var(--sans);
+  --ns-bg: var(--panel);
+  --ns-fg: var(--ink);
+  --ns-primary: var(--accent);
+  --ns-accent: var(--ink);
+  --ns-border: var(--line);
+  --ns-panelbg: var(--panel);
+  --ns-msgbg: var(--message);
+  --ns-muted: var(--soft);
+  display: grid; gap: 14px; margin-top: 18px;
+}
+/* Only once the runtime has drawn the chat, so a failed start leaves no empty box. */
+#agent-app.ns-composed-app [data-ns-slot="chat"] { height: 560px; }
+#agent-app .ns-chat { background: var(--ns-bg); }
+#agent-app .ns-header { flex-wrap: wrap; }
+#agent-app .ns-msg { overflow-wrap: break-word; }
+#agent-app .ns-consent { background: #fdf5e1; }
+#agent-app .consent-along { margin: 0 0 8px; font-size: 13px; }
+/* While the question about a partner waits, nothing was sent yet, so do not say "Contacting". */
+#agent-app .ns-msgs:has(.ns-consent-actions) > .ns-turn-status { display: none; }
+#agent-app .ns-consent-actions { flex-wrap: wrap; }
+#agent-app .ns-consent-actions button { white-space: nowrap; }
+body > dialog button { margin-right: 8px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}
+@media (max-width: 600px) {
+  .wrap { padding-inline: 16px; }
+  .panel { padding: 18px 16px; }
+}

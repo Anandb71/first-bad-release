@@ -6,6 +6,7 @@ import { formatValue } from "../repro-card/values.js";
 import { tell } from "../repro-card/verdict.js";
 import { Bench, CARD_PAGE, openCard, tellReplay } from "./bench.js";
 import { byId, copyFrom, download } from "./dom.js";
+import { DESK } from "./sites.js";
 import { ReleaseStrip } from "./strip.js";
 
 const bench = new Bench();
@@ -50,6 +51,8 @@ function display(read, link) {
   byId("save-file").onclick = () => download(cardFileName(card), writeCard(card));
   byId("edit-card").hidden = !link;
   if (link) byId("edit-card").href = new URL(`./${new URL(link).hash}`, CARD_PAGE).href;
+  // A card that is too long for a link has to go there as a file.
+  byId("open-desk").href = new URL(link ? new URL(link).hash : "", DESK.home).href;
   byId("opener").hidden = true;
   byId("opened").hidden = false;
   byId("open-another").hidden = false;

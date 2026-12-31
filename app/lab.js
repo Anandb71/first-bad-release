@@ -5,6 +5,7 @@
 
 import { Bench, cardFrom, isLocalAddress, reportSweep } from "./bench.js";
 import { EXAMPLES } from "./examples.js";
+import { askDesk } from "./handoff.js";
 import { draftIssue } from "./issue.js";
 
 const FIELDS = ["title", "package", "test", "expect", "from", "to"];
@@ -17,13 +18,16 @@ const sameBug = (one, other, fields = FIELDS) => fields.every((field) => one[fie
 /**
  * Events:
  *   bug     the editor holds something new
- *   sweep   a sweep was asked for, started, ended or learned more, or it was refused
+ *   sweep   a sweep was asked for, started, ended or learned more, or it was refused, or
+ *           there is news about its card from the maintainer's site
  *   result  one release finished; detail is its result
  */
 export class Lab extends EventTarget {
   #bench;
   #stop = null;
+  #handoff = null;
   #openTab;
+  #askDesk;
   #typed = false;
 
   /** What the editor holds, also while the visitor is typing. */
@@ -37,10 +41,11 @@ export class Lab extends EventTarget {
   /** Why the last sweep that was asked for did not start, or "". */
   refusal = "";
 
-  constructor({ bench = new Bench(), openTab = openInNewTab } = {}) {
+  constructor({ bench = new Bench(), openTab = openInNewTab, desk = askDesk } = {}) {
     super();
     this.#bench = bench;
     this.#openTab = openTab;
+    this.#askDesk = desk;
   }
 
   get bench() {
@@ -108,8 +113,10 @@ export class Lab extends EventTarget {
     this.starting = bug;
     this.refusal = "";
     this.#tell("sweep");
-    const sweep = { running: true, results: [], done: new Map(), verdict: null, error: "", notes: [], card: null, link: null, repository: null };
+    const sweep = { running: true, results: [], done: new Map(), verdict: null, error: "", notes: [], card: null, link: null, repository: null, desk: null };
     const start = (facts) => {
+      // The card this was about is about to leave the page.
+      this.#handoff?.abort();
       Object.assign(sweep, facts);
       if (given) this.edit(given);
       this.starting = null;
@@ -175,6 +182,28 @@ export class Lab extends EventTarget {
    */
   openIssue(draft) {
     if (!this.#openTab(draft.url)) throw new Error("The browser blocked the new tab. Allow popups for this page and try again.");
+  }
+
+  /**
+   * Have the card checked on the maintainer's site. The visitor has said yes to that.
+   *
+   * sweep.desk says how it goes: {asking}, then {accepted, headline, detail, link} or {error}.
+   */
+  async takeToDesk() {
+    const { sweep } = this;
+    if (!sweep?.card) throw new Error("There is no card to hand over yet. Sweep the releases with a test that fails in at least one of them.");
+    if (sweep.desk?.asking) return;
+    const { signal } = this.#handoff = new AbortController();
+    const news = (desk) => {
+      sweep.desk = desk;
+      if (this.sweep === sweep) this.#tell("sweep");
+    };
+    news({ asking: true });
+    try {
+      news(await this.#askDesk(sweep.card, { signal }));
+    } catch (error) {
+      news(signal.aborted ? null : { error: error.message });
+    }
   }
 
   /** What an agent sees when it looks at the page. */

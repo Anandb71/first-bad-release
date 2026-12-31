@@ -18,6 +18,7 @@
         "pretty-bytes used to give 1000 kB for 999999 bytes and now gives 1 MB. Which release changed that, and was it on purpose?",
         "After an upgrade, escape-string-regexp makes an invalid regex when the text has a hyphen and I use the u flag. Find the bad release.",
         "Run the pretty-bytes example and make a card of the result for a colleague.",
+        "Run the escape-string-regexp example, then have Can Reproduce check the card.",
         "Publish a fixed version of pretty-bytes to npm for me."
       ]
     }
@@ -28,12 +29,13 @@
     "byok_router": "https://api.otari.ai/api/v1"
   },
   "allowed_peers": [
-    "https://muratbhh222-hub.github.io"
+    "https://muratbhh222-hub.github.io",
+    "https://can-reproduce.vercel.app"
   ],
   "peer_policy": {
     "mode": "closed",
     "deny_origins": [],
-    "note": "Calls only the partner site in allowed_peers, after the visitor agrees, plus this page's own actions."
+    "note": "Calls only the two sites in allowed_peers, after the visitor agrees, plus this page's own actions."
   },
   "agent_mcp": {
     "protocol": "nsdeploy-agent-mcp/v1",
@@ -81,6 +83,7 @@
       "run_case",
       "sweep_releases",
       "save_card",
+      "take_card",
       "replay_card",
       "read_release_notes",
       "open_issue"

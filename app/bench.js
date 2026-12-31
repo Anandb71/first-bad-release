@@ -5,7 +5,7 @@
 // is one set of rules for everyone.
 
 import { cardLink, compareWithCard, makeCard, canMakeCard, readCard, unpackCard } from "../repro-card/card.js";
-import { checkPackageName, checkVersion, compareVersions, fetchReleases, withinRange } from "../repro-card/releases.js";
+import { checkPackageName, checkVersion, compareVersions, fetchReleases, NotOnNpm, withinRange } from "../repro-card/releases.js";
 import { ReproRunner } from "../repro-card/runner.js";
 import { formatValue, kindOf, LONGEST_ANSWER, parseExpected } from "../repro-card/values.js";
 import { tell } from "../repro-card/verdict.js";
@@ -107,7 +107,7 @@ export class Bench {
     const { versions: all } = await unlessStopped(this.releasesOf(card.package), signal);
     // A card made from part of the releases is rerun on the same part, and on what came after.
     const versions = withinRange(all, before.results[0].version, "");
-    if (!versions.length) throw new Error("npm has none of the releases on this card any more.");
+    if (!versions.some((version) => Object.hasOwn(card.answers, version))) throw new NotOnNpm("npm has none of the releases on this card any more.");
     // When there are too many to run them all, the ones on the card have to be among those that do.
     const first = [...new Set([versions[0], ...versions.filter((version) => card.answers[version]), versions.at(-1)])];
     // Twice is enough to see whether an answer repeats, whatever number the card asks for.

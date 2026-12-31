@@ -2,19 +2,20 @@
 // and lists the names. The rules live in app/lab.js and app/bench.js, which the page's own
 // buttons use too.
 
+import { packCard } from "./repro-card/card.js";
 import { rangesForAgent, reportSweep } from "./app/bench.js";
 import { lab, whereIsCard } from "./app/lab.js";
 import { reviewIssue } from "./app/review.js";
 import { answering, BUG, sharedReads, SWEEP } from "./app/shared-actions.js";
+import { ALREADY_DECIDED, DESK } from "./app/sites.js";
 
 /** How long an agent waits for a sweep. A message has 90 seconds in all. */
 const PATIENCE = 45000;
 
-const PARTNERS = [{
-  name: "Already Decided",
-  about: "Says whether the maintainers of a public GitHub repository already decided on an idea, with links.",
-  link: "https://muratbhh222-hub.github.io/already-decided/",
-}];
+const PARTNERS = [
+  { name: ALREADY_DECIDED.name, about: "Says whether the maintainers of a public GitHub repository already decided on an idea, with links.", link: ALREADY_DECIDED.home },
+  { name: DESK.name, about: "A site for maintainers. It runs a card again and accepts it only if the bug shows up. card_courier takes a card there.", link: DESK.home },
+];
 
 const TITLE = { ...BUG.title, minLength: 1 };
 
@@ -81,6 +82,24 @@ const saveCard = {
   }),
 };
 
+/** The card that was picked up last, so that site.js can name it before a partner gets it. */
+let taken = null;
+export const takenCard = () => taken;
+
+const takeCard = {
+  name: "take_card",
+  description: `Take the card on the page along for ${DESK.name}. It goes as private context, so nobody has to copy it. This only picks it up: ask ${DESK.name} afterwards.`,
+  effect: "read",
+  inputSchema: inputs({}),
+  slyData: { writes: ["repro_card"] },
+  execute: answering(async () => {
+    const card = lab.sweep?.card;
+    if (!card) throw new Error("There is no card on the page yet. Sweep the releases with a test that fails in at least one of them.");
+    taken = card;
+    return { package: card.package, desk: { name: DESK.name, link: DESK.home }, sly_data: { repro_card: await packCard(card) } };
+  }),
+};
+
 const openIssue = {
   name: "open_issue",
   description: "Open GitHub's new issue form in a new tab, filled in from the last sweep by plain code. Call it only when the visitor asks for an issue. The browser shows them the whole text and asks first, and nothing is filed until they press the button on GitHub.",
@@ -100,5 +119,5 @@ const openIssue = {
 };
 
 export function registerActions(actions) {
-  for (const action of [getLab, ...sharedReads(lab.bench), sweepReleases, saveCard, openIssue]) actions.register(action);
+  for (const action of [getLab, ...sharedReads(lab.bench), sweepReleases, saveCard, takeCard, openIssue]) actions.register(action);
 }
