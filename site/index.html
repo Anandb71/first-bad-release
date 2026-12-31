@@ -5,13 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <!-- Scripts come from this site only. Package code never runs in this page: it runs in
          repro-card/sandbox.html, which has a policy of its own. The runtime adds inline
-         styles, and a visitor may use any model provider, so both of those stay open. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; frame-src 'self' https://muratbhh222-hub.github.io; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+         styles, and a visitor may use any model provider, so both of those stay open.
+         Frames may come from any https site, because a partner's agents can ask partners of
+         their own, and each of those answers from a hidden frame. Who is asked at all is
+         decided by the list in agent-manifest.json and by the visitor, every time. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; frame-src 'self' https:; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
     <meta name="description" content="Find the npm release that broke something. An agent turns your bug into a test, your browser runs it on every release, and plain code points at the first bad one.">
     <meta name="theme-color" content="#0e1830">
     <title>First Bad Release: which npm release broke it?</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
     <link rel="preload" href="fonts/martian-mono.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="base.css">
     <link rel="stylesheet" href="styles.css">
     <link rel="agent-manifest" href="agent-manifest.json">
     <script type="module" src="app/main.js"></script>
@@ -25,6 +29,7 @@
         <a href="#assistant">Bug desk</a>
         <a href="#how">How it decides</a>
         <a href="card.html">Open a card</a>
+        <a href="https://can-reproduce.vercel.app/">For maintainers</a>
       </nav>
     </header>
 
@@ -77,6 +82,14 @@
             <button type="button" id="draft-issue">Draft an issue</button>
           </div>
           <p id="card-hint" class="hint" role="status"></p>
+          <div class="second-opinion">
+            <h3>Would a maintainer take it?</h3>
+            <p><a href="https://can-reproduce.vercel.app/">Can Reproduce</a> is a site for the people on the other side. It runs the card again with its own copy of the code and accepts it only if the bug shows up there too.</p>
+            <div class="buttons">
+              <button type="button" id="ask-desk">Have it checked there</button>
+            </div>
+            <p id="desk-answer" class="desk-answer" role="status"></p>
+          </div>
         </section>
       </div>
 
@@ -84,7 +97,7 @@
         <section id="assistant" class="assistant panel" aria-labelledby="assistant-heading">
           <h2 id="assistant-heading">Describe it to the bug desk</h2>
           <p>Say which package it is, what you did, what came out and what should have. The bug desk writes the test, runs it on this page and reads the release notes for you.</p>
-          <p class="hint">It needs your own key for a model provider. Your messages, the test and its results go to that provider. The packages run only in your browser. Saving a key loads the page again, and your test stays in the editor.</p>
+          <p class="hint">It needs your own key for a model provider. Your messages, the test and its results go to that provider. The packages run only in your browser. The key stays in this tab and is gone when you close it. Saving a key loads the page again, and your test stays in the editor.</p>
           <p id="assistant-status" class="hint" role="status">Connecting the bug desk. If this message stays, it could not load, and the rest of the page still works.</p>
           <div id="agent-app">
             <div data-ns-slot="header"></div>

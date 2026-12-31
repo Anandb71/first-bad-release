@@ -28,10 +28,12 @@ const object = (properties, required) => ({ type: "object", additionalProperties
 /**
  * Do the work of a read or a sweep, and turn a refusal into a result the agent can read.
  * None of these can leave anything half done, so every failure is a plain "no".
+ *
+ * work gets the arguments, a signal to stop, and all of what the runtime passes along.
  */
-export const answering = (work) => async (args, { signal } = {}) => {
+export const answering = (work) => async (args, context = {}) => {
   try {
-    return { ok: true, ...await work(args, signal) };
+    return { ok: true, ...await work(args, context.signal, context) };
   } catch (error) {
     return { ok: false, reason: error.message };
   }

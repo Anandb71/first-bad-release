@@ -5,25 +5,13 @@
 
 import { formatValue } from "../repro-card/values.js";
 import { isLocalAddress, mainRanges } from "./bench.js";
+import { code, fenceFor } from "./markdown.js";
 
 /** GitHub refuses addresses much longer than this. */
 const LONGEST_URL = 7500;
 const MOST_ROWS = 12;
 
-/** A row of backticks longer than any in a text, so the text cannot end the code around it. */
-const fenceFor = (text, shortest) => "`".repeat(Math.max(shortest, ...Array.from(text.matchAll(/`+/g), ([row]) => row.length + 1)));
-
-/** Text as code, where GitHub reads no markup and notifies nobody. */
-function code(text) {
-  const line = String(text).replace(/\s*\n\s*/g, " ");
-  const shown = line.length > 200 ? `${line.slice(0, 200)}…` : line;
-  const fence = fenceFor(shown, 1);
-  // Markdown takes away one space on each side, so an answer that starts with one needs two.
-  const edge = /^[ `]|[ `]$/.test(shown) ? " " : "";
-  return `${fence}${edge}${shown}${edge}${fence}`;
-}
-
-/** The same in a table, where a bar starts the next cell unless a backslash stands before it. */
+/** Text as code in a table, where a bar starts the next cell unless a backslash stands before it. */
 const cell = (text) => code(text).replace(/(\\*)\|/g, (bar, slashes) => (slashes.length % 2 ? bar : `${slashes}\\|`));
 
 /** Every change the verdict speaks of, oldest first. A maintainer needs all of them. */

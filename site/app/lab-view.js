@@ -6,6 +6,7 @@ import { tell } from "../repro-card/verdict.js";
 import { isLocalAddress, typeHint } from "./bench.js";
 import { byId, copyFrom, download, el } from "./dom.js";
 import { EXAMPLES } from "./examples.js";
+import { DESK } from "./sites.js";
 import { ReleaseStrip } from "./strip.js";
 
 export class LabView {
@@ -13,14 +14,20 @@ export class LabView {
   #strip = new ReleaseStrip(byId("strip"), byId("strip-line"));
   #form = byId("bug-form");
   #review;
+  #reviewHandoff;
   #told = null;
+  #toldDesk;
   /** What the band says before the first sweep. */
   #opening = { subject: byId("subject").textContent, headline: byId("verdict").textContent, detail: byId("verdict-detail").textContent };
 
-  /** review(draft) shows an issue draft and gives true when the visitor wants to open it. */
-  constructor(lab, { review }) {
+  /**
+   * review(draft) shows an issue draft and gives true when the visitor wants to open it.
+   * reviewHandoff(card) does the same for a card that is about to go to the maintainer's site.
+   */
+  constructor(lab, { review, reviewHandoff }) {
     this.#lab = lab;
     this.#review = review;
+    this.#reviewHandoff = reviewHandoff;
     lab.addEventListener("bug", () => this.#showBug());
     lab.addEventListener("sweep", () => this.#showSweep());
     lab.addEventListener("result", (event) => this.#showResult(event.detail));
@@ -45,6 +52,7 @@ export class LabView {
     byId("copy-link").addEventListener("click", (event) => copyFrom(event.currentTarget, lab.sweep.link));
     byId("save-file").addEventListener("click", () => download(cardFileName(lab.sweep.card), writeCard(lab.sweep.card)));
     byId("draft-issue").addEventListener("click", () => this.#draftIssue());
+    byId("ask-desk").addEventListener("click", () => this.#askDesk());
     this.#showBug();
   }
 
@@ -64,6 +72,12 @@ export class LabView {
     } catch (error) {
       byId("card-hint").textContent = error.message;
     }
+  }
+
+  async #askDesk() {
+    const { sweep } = this.#lab;
+    // Another sweep may be on the page by the time they have read it.
+    if (await this.#reviewHandoff(sweep.card) && this.#lab.sweep === sweep) await this.#lab.takeToDesk();
   }
 
   #showBug() {
@@ -173,6 +187,20 @@ export class LabView {
     byId("card-hint").textContent = !link
       ? "This card is too long for a link. Download the file and send that."
       : isLocalAddress(link) ? "This copy of the site runs on your computer, so the link opens only here. To send the card to someone, download it." : "";
+    this.#showDesk(sweep.desk);
+  }
+
+  /** What the maintainer's site made of the card. Its words are shown as text, like all others. */
+  #showDesk(desk) {
+    if (desk === this.#toldDesk) return;
+    this.#toldDesk = desk;
+    byId("ask-desk").disabled = Boolean(desk?.asking);
+    const answer = byId("desk-answer");
+    answer.dataset.state = !desk ? "none" : desk.asking ? "asking" : desk.error ? "error" : desk.accepted ? "accepted" : "refused";
+    answer.replaceChildren(...(!desk ? []
+      : desk.asking ? [`${DESK.name} is running the card again, in a hidden frame on this page.`]
+        : desk.error ? [desk.error]
+          : [el("strong", {}, `${DESK.name} ${desk.accepted ? "accepts" : "refuses"} this card.`), ` ${desk.headline} ${desk.detail} `, el("a", { href: desk.link, target: "_blank", rel: "noopener" }, `Open it on ${DESK.name}`)]));
   }
 }
 
