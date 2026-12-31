@@ -130,7 +130,7 @@ export class ReproRunner {
     let outcome = await this.#job(job, signal, limitMs);
     if (outcome.kind === "not-loaded" && NOT_FETCHED.test(outcome.message)) {
       outcome = await this.#job(job, signal, limitMs);
-      if (outcome.kind === "not-loaded" && NOT_FETCHED.test(outcome.message)) return { kind: "not-loaded", message: await whyNotLoaded(job.url, signal) };
+      if (outcome.kind === "not-loaded" && NOT_FETCHED.test(outcome.message)) return { kind: "not-loaded", ...await whyNotLoaded(job.url, signal) };
     }
     const nodePart = outcome.kind === "not-loaded" && NODE_PART.exec(outcome.message)?.[1];
     if (nodePart) return { kind: "needs", name: `Node's ${nodePart} module` };
@@ -218,17 +218,21 @@ function checkTest(test) {
   if (test.length > LONGEST_TEST) throw new Error(`The test is ${test.length} characters long. The limit is ${LONGEST_TEST}.`);
 }
 
-/** The browser only says that an import failed. Ask for the same file to learn why. */
+/**
+ * The browser only says that an import failed. Ask for the same file to learn why.
+ *
+ * offline marks the one reason that lies in the connection and not in the release.
+ */
 async function whyNotLoaded(url, signal) {
   try {
     const response = await fetch(url, { signal, credentials: "omit" });
-    if (response.ok) return "Part of this release could not be downloaded, often because it needs another package that has no browser build.";
+    if (response.ok) return { message: "Part of this release could not be downloaded, often because it needs another package that has no browser build." };
     if (response.status === 404) {
-      return /version/.test(await response.text()) ? "jsDelivr has no such release." : "It names no file that a browser could load. Packages with only types or data are like that.";
+      return { message: /version/.test(await response.text()) ? "jsDelivr has no such release." : "It names no file that a browser could load. Packages with only types or data are like that." };
     }
-    return `jsDelivr could not make a browser build of this release (${response.status}).`;
+    return { message: `jsDelivr could not make a browser build of this release (${response.status}).` };
   } catch (error) {
     if (signal?.aborted) throw error;
-    return "jsDelivr could not be reached. Check your connection.";
+    return { message: "jsDelivr could not be reached. Check your connection.", offline: true };
   }
 }

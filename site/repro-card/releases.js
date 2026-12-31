@@ -8,6 +8,9 @@ const FILES = "https://cdn.jsdelivr.net/npm/";
 const NAME = /^(?:@[a-z0-9~-][\w.~-]*\/)?[a-z0-9~-][\w.~-]*$/i;
 const VERSION = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
 
+/** npm does not have what was asked for. Asking again gives the same answer. */
+export class NotOnNpm extends Error {}
+
 /** A package name that is safe to put in a URL, or an error in plain words. */
 export function checkPackageName(value) {
   const name = String(value ?? "").trim();
@@ -77,11 +80,11 @@ export async function fetchReleases(packageName, { signal, fetch = globalThis.fe
     if (signal?.aborted) throw error;
     throw new Error("Could not reach jsDelivr for the list of releases. Check your connection and try again.");
   }
-  if (response.status === 404) throw new Error(`npm has no package called "${name}".`);
+  if (response.status === 404) throw new NotOnNpm(`npm has no package called "${name}".`);
   if (!response.ok) throw new Error(`jsDelivr answered ${response.status} for the list of releases. Try again in a moment.`);
   const all = (await response.json()).versions?.map((entry) => entry.version) ?? [];
   const versions = orderReleases(all);
-  if (!versions.length) throw new Error(`npm lists no usable releases of "${name}".`);
+  if (!versions.length) throw new NotOnNpm(`npm lists no usable releases of "${name}".`);
   return {
     name,
     latest: versions.at(-1),
