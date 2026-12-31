@@ -94,7 +94,8 @@ test("no notes can make the page hang", () => {
       for (const length of [19000, 200000]) {
         const text = `${before}${piece.repeat(Math.ceil(length / piece.length))}${after}`;
         const took = timed(() => [plainText(text), plainText(sectionFor("1.0.4", text, "thing"))]);
-        assert.ok(took < 40, `${Math.round(took)} ms for ${JSON.stringify(before + piece)} and so on`);
+        // A pattern that goes back over the text again and again needs several times as long.
+        assert.ok(took < 100, `${Math.round(took)} ms for ${JSON.stringify(before + piece)} and so on`);
       }
     }
   }

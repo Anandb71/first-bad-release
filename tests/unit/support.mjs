@@ -2,6 +2,7 @@
 
 import { afterEach } from "node:test";
 import { ReproRunner } from "../../site/repro-card/runner.js";
+import { ActionRegistry } from "../../site/runtime/actions.js";
 
 /** A runner whose releases answer from a rule instead of from a browser. */
 export class PretendRunner extends ReproRunner {
@@ -65,4 +66,50 @@ export function pretendNpm(names = versions(10), more = {}) {
     ...Object.fromEntries(names.map((version) => [`https://cdn.jsdelivr.net/npm/thing@${version}/package.json`, { repository: { url: "git+https://github.com/maker/thing.git" } }])),
     ...more,
   });
+}
+
+/**
+ * Register one side's actions the way the runtime does.
+ *
+ * Gives them by name, and two ways to run one: run() gives its result, and receipt() what the
+ * runtime keeps of it, which is {result, slyData}. Both give null after a no.
+ */
+export function registered(register, network) {
+  const registry = new ActionRegistry();
+  register({ register: (definition) => registry.register({ base: "http://127.0.0.1", network }, definition) });
+  const receipt = async (name, args = {}, { slyData, confirm = async () => true } = {}) => {
+    const plan = registry.prepare({ kind: "action", action: `http://127.0.0.1/${network}#${name}`, arguments: args });
+    Object.assign(plan[0], { slyData });
+    return (await registry.execute(plan, confirm, "test"))?.[0] ?? null;
+  };
+  const run = async (name, args, confirm) => (await receipt(name, args, { confirm }))?.result ?? null;
+  return { actions: Object.fromEntries([...registry.entries.values()].map((entry) => [entry.name, entry])), run, receipt };
+}
+
+/** Let the pages' own runners find that thing broke in 1.0.4, without a browser. Gives an undo. */
+export function pretendSweep(answer = (version) => value(patch(version) < 4)) {
+  pretendNpm();
+  const { compile, run } = ReproRunner.prototype;
+  Object.assign(ReproRunner.prototype, { compile: async () => "", run: async ({ version }) => answer(version) });
+  return () => Object.assign(ReproRunner.prototype, { compile, run });
+}
+
+/** An agent's instructions as the model gets them, with the shared texts filled in. */
+export const instructionsOf = (network, agent) => agent.instructions.replace(/\{(\w+)\}/g, (_, name) => network.commondefs.replacement_strings[name]);
+
+/**
+ * Let the scripted model work on one message. results holds what each tool gives, and is also
+ * the list of tools the agent has. Gives its steps and its answer.
+ */
+export function follow(nextStep, message, results) {
+  const tools = Object.keys(results).map((name) => ({ function: { name } }));
+  const messages = [{ role: "user", content: message }];
+  const steps = [];
+  for (;;) {
+    const { text, calls: [next] } = nextStep({ messages, tools });
+    if (!next) return { steps, text };
+    steps.push(Object.keys(next.args).length ? [next.name, next.args] : next.name);
+    const result = results[next.name];
+    messages.push({ role: "tool", name: next.name, content: typeof result === "string" ? result : JSON.stringify({ status: "succeeded", result: { ok: true, ...result } }) });
+  }
 }

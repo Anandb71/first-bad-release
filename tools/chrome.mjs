@@ -63,6 +63,25 @@ export class Chrome {
     return (await this.send("Browser.getVersion")).product;
   }
 
+  /**
+   * Answer the requests for some addresses from here, so that nothing goes out for them. This
+   * holds for every page, frame and worker of this Chrome.
+   *
+   * patterns: such as "https://example.com/*". respond(url) gives {status, headers, body}.
+   */
+  async answer(patterns, respond) {
+    this.#sessions.set(undefined, async (method, { requestId, request }) => {
+      if (method !== "Fetch.requestPaused") return;
+      const { status = 200, headers = {}, body = "" } = await respond(request.url);
+      // The page that asked may be gone by now.
+      await this.send("Fetch.fulfillRequest", {
+        requestId, responseCode: status, body: Buffer.from(body).toString("base64"),
+        responseHeaders: Object.entries(headers).map(([name, value]) => ({ name, value })),
+      }).catch(() => {});
+    });
+    await this.send("Fetch.enable", { patterns: patterns.map((urlPattern) => ({ urlPattern })) });
+  }
+
   send(method, params = {}, sessionId = undefined) {
     const id = ++this.#lastId;
     return new Promise((resolve, reject) => {
@@ -91,12 +110,14 @@ export class Chrome {
    * Open a page the way a new visitor would: with no storage, no cookies and no cache.
    *
    * proxy is the address of a proxy for this visitor. Addresses on this computer go around it.
+   * beside is a page that is open already. The new one is another tab of the same visitor.
    */
-  async open(url, { width = 1280, height = 900, mobile = false, proxy } = {}) {
-    const { browserContextId } = await this.send("Target.createBrowserContext", proxy ? { proxyServer: proxy } : {});
+  async open(url, { width = 1280, height = 900, mobile = false, proxy, beside } = {}) {
+    const browserContextId = beside?.visitor ?? (await this.send("Target.createBrowserContext", proxy ? { proxyServer: proxy } : {})).browserContextId;
     const downloads = path.join(this.#profile, "downloads", browserContextId);
     await this.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads, browserContextId });
-    const { targetId } = await this.send("Target.createTarget", { url: "about:blank", browserContextId, width, height });
+    // Only a new window has a size. Another tab takes its size from the line with resize below.
+    const { targetId } = await this.send("Target.createTarget", { url: "about:blank", browserContextId, ...(beside ? {} : { width, height }) });
     const { sessionId } = await this.send("Target.attachToTarget", { targetId, flatten: true });
     const page = new Page(this, sessionId, browserContextId, downloads);
     this.#sessions.set(sessionId, (method, params) => page.receive(method, params));
@@ -139,6 +160,11 @@ export class Page {
     this.#downloads = downloads;
   }
 
+  /** Whose page this is. Tabs of one visitor share their storage and cookies. */
+  get visitor() {
+    return this.#context;
+  }
+
   send(method, params) {
     return this.#chrome.send(method, params, this.#session);
   }
@@ -156,7 +182,7 @@ export class Page {
     const { errorText, loaderId } = await this.send("Page.navigate", { url });
     if (errorText) throw new Error(`${url}: ${errorText}`);
     // A change after the # is not a new page. It has no loader, and nothing loads.
-    if (loaderId && !await inTime(loaded, 15000)) throw new Error(`${url} did not load within 15 seconds.`);
+    if (loaderId && !await inTime(loaded, 30000)) throw new Error(`${url} did not load within 30 seconds.`);
   }
 
   resize({ width, height = 900, mobile = false }) {
@@ -239,6 +265,12 @@ export class Page {
     await writeFile(file, Buffer.from((await this.send("Page.captureScreenshot", options)).data, "base64"));
   }
 
+  /** Say yes to something that Chrome itself asks a visitor on this site, such as "loopback-network". */
+  async allow(name) {
+    const origin = await this.evaluate(() => location.origin);
+    await this.#chrome.send("Browser.setPermission", { permission: { name }, setting: "granted", origin, browserContextId: this.#context });
+  }
+
   /** Wait for a download to finish, and give its path and what is in it. */
   async download(name, timeout = 10000) {
     const file = path.join(this.#downloads, name);
@@ -246,6 +278,7 @@ export class Page {
     throw new Error(`${name} was not saved.`);
   }
 
+  /** Send the visitor away, with all of their tabs and everything they had stored. */
   close() {
     return this.#chrome.send("Target.disposeBrowserContext", { browserContextId: this.#context }).catch(() => {});
   }

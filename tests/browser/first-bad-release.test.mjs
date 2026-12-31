@@ -1,88 +1,16 @@
-// The whole site in a real browser, first without a key and then with a scripted model.
-//
-// Usage: npm run test:browser
-//        node --test-name-pattern="card" tests/browser/run.mjs     runs some of them
-//
-// It needs Chrome and the internet: the packages come from jsDelivr and the release notes
-// from GitHub. Every visitor sits behind a gate that lets nothing else through, so these
-// tests cannot open an issue or reach a partner site, and a leak from the sandbox would show.
-// A picture of every page of a failed test goes to tests/browser/output.
+// First Bad Release in a real browser, first without a key and then with a scripted model.
 
 import assert from "node:assert/strict";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { after, before, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { readFile, writeFile } from "node:fs/promises";
+import { describe } from "node:test";
 import { packCard } from "../../site/repro-card/card.js";
-import { Chrome } from "../../tools/chrome.mjs";
-import { serveModel } from "../../tools/mock-model.mjs";
 import { serve } from "../../tools/serve.mjs";
-import { ask, connect, editor, fillIn, notesOf, openGate, refused, serveOtherSite, settled, strip, text, tooNarrow, WEB } from "./support.mjs";
+import { ask, browserTests, connect, consent, editor, fillIn, notesOf, refused, serveOtherSite, settled, strip, text, tooNarrow } from "./support.mjs";
 
-const OUTPUT = fileURLToPath(new URL("./output/", import.meta.url));
 const HYPHEN = "escape-string-regexp";
 const REPORT = `After an upgrade, ${HYPHEN} makes an invalid regex when the text has a hyphen and I use the u flag. Find the bad release.`;
 
-let chrome;
-let site;
-let model;
-/** The hosts this Chrome asks for by itself, on a page with nothing on it. */
-let habits;
-
-before(async () => {
-  await rm(OUTPUT, { recursive: true, force: true });
-  await mkdir(OUTPUT, { recursive: true });
-  [chrome, site, model] = await Promise.all([Chrome.start(), serve(), serveModel()]);
-  console.log(`# ${await chrome.version()}`);
-  habits = watchAnEmptyPage();
-});
-after(() => Promise.all([chrome?.close(), site?.close(), model?.close()]));
-
-async function watchAnEmptyPage() {
-  const gate = await openGate([]);
-  const page = await chrome.open(`${site.url}favicon.svg`, { proxy: gate.url });
-  await new Promise((resolve) => setTimeout(resolve, 1500));
-  await page.close();
-  await gate.close();
-  return gate.asked;
-}
-
-/** GitHub answers 60 questions an hour from one address. After that the page says so. */
-const GITHUB_BUSY = /status of (?:403|429).* https:\/\/api\.github\.com\//;
-/** The runtime asks any model provider for this file, and the scripted one has none. */
-const asksModel = (error) => error.endsWith(`${new URL(model.url).origin}/agent-manifest.json`);
-
-/**
- * One test. visit(address) opens a page as a new visitor: web lists the hosts that visitor
- * can reach, and expect the console errors that belong to the test. In the end no page may
- * show any other error, or have asked for a host outside of WEB.
- */
-const check = (name, work) => it(name, async (t) => {
-  const visits = [];
-  const visit = async (address = "", { web = WEB, expect = [], ...screen } = {}) => {
-    const gate = await openGate(web);
-    const one = { gate, expect, page: null };
-    visits.push(one);
-    one.page = await chrome.open(new URL(address, site.url).href, { proxy: gate.url, ...screen });
-    return Object.assign(one.page, { asked: gate.asked });
-  };
-  try {
-    await work(visit, t);
-    const usual = [...WEB, ...await habits];
-    for (const { page, gate, expect } of visits) {
-      assert.deepEqual(page.errors.filter((error) => !asksModel(error) && ![GITHUB_BUSY, ...expect].some((known) => known.test(error))), [], "errors in the console");
-      assert.deepEqual([...gate.asked].filter((host) => !usual.includes(host)), [], "hosts that should not be asked");
-    }
-  } catch (error) {
-    const file = `${OUTPUT}${name.replace(/\W+/g, "-").slice(0, 60)}`;
-    await Promise.all(visits.map(({ page }, index) => page?.screenshot(`${file}-${index + 1}.png`, { full: true }).catch(() => {})));
-    throw error;
-  } finally {
-    await Promise.all(visits.map(async ({ page, gate }) => {
-      await page?.close();
-      await gate.close();
-    }));
-  }
-});
+const { check, site, model, output } = browserTests("first-bad-release", () => serve());
 
 const cardAddress = async (card) => `card.html#card=${await packCard(card)}`;
 
@@ -251,7 +179,7 @@ describe("First Bad Release in a real browser", { concurrency: 3 }, () => {
     const whole = await cardAddress(card());
     const page = await visit(whole.slice(0, -40));
     assert.equal(await text(page, "#opener-message"), "This link does not hold a whole card. It may have been cut off, or changed on the way.");
-    const file = `${OUTPUT}not-a-card.json`;
+    const file = `${output}not-a-card.json`;
     await writeFile(file, '{"name":"something else"}');
     await page.chooseFile("#card-file", file);
     await page.waitFor("the reason", () => document.querySelector("#opener-message").textContent === "This is not a repro card.");
@@ -489,10 +417,13 @@ describe("First Bad Release in a real browser", { concurrency: 3 }, () => {
     const page = await visit();
     await connect(page, model);
     const { networks: [{ sample_queries: questions }] } = JSON.parse(await readFile(new URL("../../site/agent-manifest.json", import.meta.url), "utf8"));
-    const answers = [/^2\.0\.0 broke it\. 3\.0\.0 fixed it\./, /^7\.1\.2 broke it\./, /^2\.0\.0 broke it\. 3\.0\.0 fixed it\./, /^7\.1\.2 broke it\.[^]*The card is called "999999 bytes no longer reads 1000 kB"\./, /^I cannot publish or change a package\./];
+    const answers = [/^2\.0\.0 broke it\. 3\.0\.0 fixed it\./, /^7\.1\.2 broke it\./, /^2\.0\.0 broke it\. 3\.0\.0 fixed it\./, /^7\.1\.2 broke it\.[^]*The card is called "999999 bytes no longer reads 1000 kB"\./,
+      /^2\.0\.0 broke it\.[^]*Can Reproduce answered: .*declined/i, /^I cannot publish or change a package\./];
     assert.equal(questions.length, answers.length);
     for (const [index, question] of questions.entries()) {
-      assert.match(await ask(page, question), answers[index], question);
+      // Nothing but this site is there. The tests of both sites together say yes.
+      const meanwhile = () => question.includes("Can Reproduce") && consent(page, "Can Reproduce", "decline");
+      assert.match(await ask(page, question, meanwhile), answers[index], question);
       await page.click("#ns-newchat");
     }
   });
@@ -500,26 +431,18 @@ describe("First Bad Release in a real browser", { concurrency: 3 }, () => {
   check("a partner site is asked only after a yes, and a request it cannot serve is refused", async (visit) => {
     const page = await visit();
     await connect(page, model);
-    const answer = await ask(page, `Did the maintainers of ${HYPHEN} say anything, or is this already decided?`, async () => {
-      await page.waitFor("the question about the partner", () => document.querySelector(".ns-consent-actions"));
-      assert.match(await text(page, ".ns-consent"), /Contact Already Decided on your behalf\?/);
-      await page.click('.ns-consent-actions [data-d="decline"]');
-    });
+    const answer = await ask(page, `Did the maintainers of ${HYPHEN} say anything, or is this already decided?`, () => consent(page, "Already Decided", "decline"));
     assert.match(answer, /^Already Decided answered: .*declined/i);
     assert.ok(![...page.asked].some((host) => host.endsWith("github.io")), "the partner heard nothing");
     assert.match(await ask(page, "Publish a fixed version of pretty-bytes to npm for me."), /^I cannot publish or change a package\./);
   });
 
   check("an agent on another site can have a sweep run and pass on the card", async (visit) => {
-    const other = await serveOtherSite(site.url);
+    const other = await serveOtherSite({ address: `${site.url}first_bad_release`, label: "First Bad Release" });
     try {
       const page = await visit(other.url);
       await connect(page, model);
-      const answer = await ask(page, REPORT, async () => {
-        await page.waitFor("the question about our site", () => document.querySelector(".ns-consent-actions"));
-        assert.match(await text(page, ".ns-consent"), /Contact First Bad Release on your behalf\?/);
-        await page.click('.ns-consent-actions [data-d="allow"]');
-      });
+      const answer = await ask(page, REPORT, () => consent(page, "First Bad Release"));
       assert.match(answer, /2\.0\.0 broke it\. 3\.0\.0 fixed it\./);
       const [link] = /http\S+card\.html#card=[\w-]+/.exec(answer) ?? assert.fail(`no card in: ${answer}`);
       const reader = await visit(link);

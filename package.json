@@ -12,9 +12,11 @@
   "scripts": {
     "start": "node tools/serve.mjs",
     "test": "node --test \"tests/unit/*.test.mjs\"",
-    "test:browser": "node tests/browser/run.mjs",
+    "test:browser": "node --test --test-concurrency=2 \"tests/browser/*.test.mjs\"",
     "mock": "node tools/mock-model.mjs",
+    "maintainer": "node tools/assemble.mjs",
     "build": "node tools/official.mjs build",
-    "check": "node tools/official.mjs check"
+    "check": "node tools/official.mjs check",
+    "check:partners": "node tools/official.mjs partners"
   }
 }
